@@ -8,14 +8,16 @@ A small Clawd who stands on Claude Code's message box and acts out what Claude i
 
 > Fan-made. Not made, endorsed or supported by Anthropic. Clawd and the Claude logo belong to Anthropic.
 
+> This is a fork of [samyin999/busy-clawd](https://github.com/samyin999/busy-clawd) that lets you choose where he stands: right, center or left. If you have the original, remove it first with `claude plugin uninstall busy-clawd` and `claude plugin marketplace remove busy-clawd`, as both go by the same name.
+
 ## Install
 
-**In the desktop app:** click **+** next to the message box, then **Plugins**, then **Add marketplace**. Enter `samyin999/busy-clawd`, then choose **Add plugin**.
+**In the desktop app:** click **+** next to the message box, then **Plugins**, then **Add marketplace**. Enter `iamzenrobot/busy-clawd`, then choose **Add plugin**.
 
 **From a command line:**
 
 ```
-claude plugin install busy-clawd --marketplace samyin999/busy-clawd
+claude plugin install busy-clawd --marketplace iamzenrobot/busy-clawd
 ```
 
 **To update him**, run these two, then restart Claude:
@@ -137,7 +139,7 @@ He does the same things there at half his size, made of nothing but text, with r
 - **In the classic layout he is an experiment.** Type `/clawd on`, and he stands above the message box while Claude works, in windows at least 24 rows high. Now and then a piece of him may stay behind in the scrollback. `/clawd off` turns him off again.
 - **On the left, in the fullscreen layout,** he only goes as far as Claude Code lets a mod: 40 columns from the right end. In a wide window that is not all the way. In the classic layout it is.
 - **He looks odd?** Type `/clawd`, pick **Animations** and change **Look in the terminal**: **Blocks** is finer, and **Quarters** works with nearly every font.
-- **It's new.** He was tested on Windows. If something is off in your terminal, please [open an issue](https://github.com/samyin999/busy-clawd/issues) and say which one you use.
+- **It's new.** He was tested on Windows. If something is off in your terminal, please [open an issue](https://github.com/iamzenrobot/busy-clawd/issues) and say which one you use.
 
 ## Good to know
 
