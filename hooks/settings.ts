@@ -6,6 +6,7 @@ import { lookAgain } from './closet'
 import { COMPANY, companyNow, keepCompany, lookAtCompany } from './company'
 import { startSession } from './keeper'
 import { keepMovement, lookAtMovement, MOVEMENT, movementNow } from './movement'
+import { keepSide, lookAtSide, sideNow, SIDES } from './side'
 import { keepMaterial, lookAtMaterial, materialNow, MATERIALS } from './style'
 import { terminal } from './terminal'
 
@@ -48,6 +49,15 @@ function settings($: EngineInterface): readonly AnySetting[] {
       now: () => companyNow($),
       keep: many => keepCompany($, many),
       look: () => lookAtCompany($),
+    }),
+    settingOf({
+      id: 'side',
+      title: 'Where he stands',
+      hint: 'Minis need room on his left.',
+      options: SIDES,
+      now: () => sideNow($),
+      keep: which => keepSide($, which),
+      look: () => lookAtSide($),
     }),
     settingOf({
       id: 'movement',

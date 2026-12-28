@@ -125,7 +125,7 @@ He also shows when a command is still running, when there is no connection, when
 
 Until you pick something, he wears a Santa hat from 1 to 30 December.
 
-**Under Animations**, in the same window, you tick what he may do: how he turns up, his computers, his silly thinks, what he does while he waits and more. **Only this one** makes it the one he does every time. **Minis beside him** sets how many there may be: five, one or none.
+**Under Animations**, in the same window, you tick what he may do: how he turns up, his computers, his silly thinks, what he does while he waits and more. **Only this one** makes it the one he does every time. **Minis beside him** sets how many there may be: five, one or none. **Where he stands** puts him at the right end of the message box, in the middle or on the left. `/clawd left`, `/clawd center` and `/clawd right` do the same. Minis sit to his left, so on the left there is no room for them, and in the middle for fewer.
 
 ## In the terminal
 
@@ -135,6 +135,7 @@ He does the same things there at half his size, made of nothing but text, with r
 
 - **He needs the fullscreen layout,** because the classic one has no spot for a mod beside the message box, **and a window at least 15 rows high.** If you don't see him, type `/tui fullscreen`, or make it taller.
 - **In the classic layout he is an experiment.** Type `/clawd on`, and he stands above the message box while Claude works, in windows at least 24 rows high. Now and then a piece of him may stay behind in the scrollback. `/clawd off` turns him off again.
+- **On the left, in the fullscreen layout,** he only goes as far as Claude Code lets a mod: 40 columns from the right end. In a wide window that is not all the way. In the classic layout it is.
 - **He looks odd?** Type `/clawd`, pick **Animations** and change **Look in the terminal**: **Blocks** is finer, and **Quarters** works with nearly every font.
 - **It's new.** He was tested on Windows. If something is off in your terminal, please [open an issue](https://github.com/samyin999/busy-clawd/issues) and say which one you use.
 
@@ -168,9 +169,10 @@ Mods run code with your permissions, so here is the whole list:
 - that the conversation is being compacted, and whether that worked, or that another one takes its place, such as after `/clear`
 - how full your account's usage windows are and when they start over: after an error that says a limit was reached, and while he waits, when that time comes, after `/clear`, a reload or a message you stopped. Until then he follows your computer's clock, and whether it counts to 12 or 24
 - that the app lost his drawing, so that he can come back
-- what you picked in the wardrobe. He saves the names of those things, how many minis there may be, whether he always moves, what he is made of in a terminal, whether he comes to its classic layout, which animations you ticked or unticked, and which way he last turned up and last waited for usage, and looks up nothing else
+- what you picked in the wardrobe. He saves the names of those things, how many minis there may be, where he stands, whether he always moves, what he is made of in a terminal, whether he comes to its classic layout, which animations you ticked or unticked, and which way he last turned up and last waited for usage, and looks up nothing else
 - what you scheduled there: the names of those things, their times, and what you skipped or changed by hand since. Only then does he follow your computer's clock. Until you pick something he also looks at the date, for his Santa hat
 - the ids of commands and workflows running in the background, and whether each one finished, failed or was stopped. When something there ends or has news, Claude Code writes itself a note, and only the id and the status at the top of it are looked at
+- whether `left`, `center` or `right` comes after `/clawd`
 - in a terminal: the working word beside Claude Code's spinner, such as `Noodling`, the name your terminal gives itself (`TERM`, `TERM_PROGRAM` and `VTE_VERSION`), whether colors are turned off there (`NO_COLOR` and `FORCE_COLOR`), where there is something above the message box, but never what it says, and, when you type `/clawd`, whether screen reader mode is on
 - in a terminal's classic layout: how large the window is, whether `on` or `off` comes after `/clawd`, and that `/exit`, `/quit` or `/tui` is about to run, so that he is off the screen first. If you turned him on there, also whether screen reader mode or a survey is on, and which other mods have something above the message box
 
@@ -220,6 +222,7 @@ GitHub runs both on Windows, Mac and Linux for every pull request. Tests take `t
 | `hooks/keeper.ts` | the one way that anything picked is kept: here, in other sessions, and until the store can take it |
 | `hooks/closet.ts` | what everyone has on, and the favourites |
 | `hooks/company.ts` | how many minis he may have beside him |
+| `hooks/side.ts` | where along the message box he is: right, center or left |
 | `hooks/settings.ts` | the list of settings that the window draws |
 | `hooks/window.tsx` | the wardrobe's window |
 | `hooks/planner.tsx` | its Schedule tab |

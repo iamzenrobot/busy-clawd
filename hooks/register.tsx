@@ -1,5 +1,6 @@
 import type { EngineInterface, On, Register } from 'claude-code'
 
+import type { Side } from '../types'
 import { actForTool, FOLLOWED, STARTS_AGENTS, TO_SESSION } from './acts'
 import type { JobKind } from './aside'
 import { classicNow, goFirst, keepClassic } from './classic'
@@ -9,8 +10,9 @@ import { mindNow, pickUp, report, reportSoon, tell } from './head'
 import { checkUsage, HOW_CUT, recount, sent, takeOver, waitForUsage, welcome } from './lookups'
 import { isTimeAsked } from './mind'
 import { lookAtFirst, lookAtPicked } from './settings'
+import { keepSide, sideTyped } from './side'
 import { abovePrompt, besidePrompt, hisRowLast, isReadOut } from './spots'
-import { COMES, NO_PLACE, NOWHERE, READ_OUT, STAYS_AWAY, terminal, TYPE_IT } from './terminal'
+import { COMES, NO_PLACE, NOWHERE, READ_OUT, STANDS, STAYS_AWAY, terminal, TYPE_IT } from './terminal'
 import { lookAtLast } from './usage'
 import { hangWardrobe, openWardrobe } from './window'
 
@@ -56,6 +58,14 @@ async function answerInClassic($: EngineInterface, typed: string): Promise<strin
   if (word === 'on' || word === 'off') await keepClassic($, word)
 
   return word === 'on' ? COMES : word === 'off' ? STAYS_AWAY : (await classicNow($)) === 'on' ? undefined : NO_PLACE
+}
+
+/** What `/clawd left`, `/clawd center` and `/clawd right` answer, once he stands there. */
+async function answerSide($: EngineInterface, side: Side, isInClassic: boolean): Promise<string> {
+  if (terminal.isHere && (await isReadOut($))) return READ_OUT
+  await keepSide($, side)
+
+  return isInClassic && (await classicNow($)) !== 'on' ? `${STANDS[side]} ${NO_PLACE}` : STANDS[side]
 }
 
 /** A narrow terminal opens nothing that wasn't typed for, so there he says what to type. */
@@ -277,7 +287,10 @@ export const register: Register = on => {
   // The same for whoever would rather type, or whose terminal keeps right-clicks to itself.
   on('command.run', { command: 'clawd' }, async ($, e, next) => {
     if (!hasCommand) return next(e)
-    const text = terminal.isHere && !e.presentation.isFullscreen ? await answerInClassic($, e.args) : undefined
+    const isInClassic = terminal.isHere && !e.presentation.isFullscreen
+    const side = sideTyped(e.args)
+    if (side !== undefined) return { text: await answerSide($, side, isInClassic), isTextDisplayOnly: true }
+    const text = isInClassic ? await answerInClassic($, e.args) : undefined
     if (text !== undefined) return { text, isTextDisplayOnly: true }
     const isOpen = await openWardrobe($).catch(() => false)
 
