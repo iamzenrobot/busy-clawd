@@ -9,7 +9,7 @@ import { opens } from './mail'
 import { begin, betweenOf, dropOf, DUCK, FINISH, FRAMES_PER_TICK, hear, idleOf, move, stillOf, tick, timeOf } from './motion'
 import type { Live } from './motion'
 import { test } from './patient'
-import { put } from './pixels'
+import { put, r } from './pixels'
 import { deliver } from './post'
 import { COMPUTERS, frame, HEIGHT, HELPER_WIDTH, HOPPER, JUMP, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
 import type { Part, Scene } from './scenes'
@@ -773,4 +773,21 @@ test('two parts that touch still do on the screen, at any scaling and wherever t
     }
   }
   expect([touching > 30, apart.slice(0, 3)]).toEqual([true, []])
+})
+
+test('two pieces of a sleeve in one row are no stripes, and nothing goes on for ever because of them', () => {
+  const rack = WARDROBE.clothes as Record<string, NonNullable<(typeof WARDROBE.clothes)[string]>>
+  const before = rack.breton
+  if (before === undefined) throw new Error('it is gone')
+  const arm = (x: number, y: number): void => {
+    r(x, y, 3, 1, '#112233')
+    r(x, y, 3, 1, '#445566')
+  }
+  try {
+    rack.breton = { ...before, arm } as typeof before
+    // With his arms up, a sleeve goes on down to his shoulder.
+    for (let t = 0; t < 60; t += 3) expect(frame('done', t, 0, undefined, undefined, 0, undefined, false, { outfit: { clothes: 'breton' } }).length < 400).toBe(true)
+  } finally {
+    rack.breton = before
+  }
 })

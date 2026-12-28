@@ -1,4 +1,5 @@
 import { isIn } from './idles'
+import { FALLS } from './held'
 import { CLAY, dressed, ease, eyes, GRAY, HAND, hand, HEIGHT, INK, paint, PALE, PAPER, put, r, stub, times, WIDTH, within } from './pixels'
 import type { Look } from './pixels'
 import { clock, QUIET } from './spent'
@@ -17,51 +18,39 @@ const bump = (t: number, from: number, to: number): number => (t <= from || t >=
 
 // ---- His face holds down a key ----
 
-/** Letters in a tenth of a second, as fast as Windows repeats a key, and how long it waits before it does. */
+/**
+ * Letters in a tenth of a second, as fast as Windows repeats a key, and how long it waits before it does. It only waits once: he
+ * never lets go of it.
+ */
 const REPEATS = 3
 const WAITS = 5
-/** A page never holds more than this, on any of his screens. */
-const MOST_ON_PAGE = 30
-/** How long a page takes to make way for the next, to fill, and to fill if the key was only just pressed. */
+/** How long a full page takes to make way for the next. */
 const TURNS = 3.5
-const FILLS = (MOST_ON_PAGE - 1) / REPEATS
-const FIRST_FILLS = WAITS + FILLS
-/** How many pages he fills at a time, and how long the last of them stands still then, over and over. */
-const SPELLS = [[2, 130], [3, 180], [2, 110], [3, 150]] as const
-const typesFor = (pages: number): number => TURNS + FIRST_FILLS + (pages - 1) * (TURNS + FILLS)
-const ALL_SPELLS = SPELLS.reduce((sum, [pages, rests]) => sum + typesFor(pages) + rests, 0)
 /** `letters` are on the page he is at, which has come `turned` of the way up under the last one, from 0 to 1. */
-type Typed = { letters: number; turned: number; isBusy: boolean }
-/** What there is on the page `t` after his face came down on the key. Before that it is empty. */
-const typedAt = (t: number): Typed => {
-  if (t < 0) return { letters: 0, turned: 1, isBusy: false }
-  // The first page of all has none before it.
-  let p = (t + TURNS) % ALL_SPELLS
-  for (const [pages, rests] of SPELLS) {
-    const types = typesFor(pages)
-    if (p >= types + rests) {
-      p -= types + rests
-      continue
-    }
-    if (p >= types) return { letters: MOST_ON_PAGE, turned: 1, isBusy: false }
-    const isFirst = p < TURNS + FIRST_FILLS
-    const u = isFirst ? p : (p - TURNS - FIRST_FILLS) % (TURNS + FILLS)
-    if (u < TURNS) return { letters: 0, turned: u / TURNS, isBusy: true }
-    // One letter at once, then half a second of nothing, and then a stream: just like holding a key.
-    const since = u - TURNS - (isFirst ? WAITS : 0)
-    return { letters: since < 0 ? 1 : 1 + Math.floor(since * REPEATS + 0.001), turned: 1, isBusy: true }
-  }
-  return { letters: MOST_ON_PAGE, turned: 1, isBusy: false }
+type Typed = { letters: number; turned: number }
+/** What there is on the page `t` after his face came down on the key, if `most` go on one. Before that it is empty. */
+const typedAt = (t: number, most: number): Typed => {
+  if (t < WAITS) return { letters: t < 0 ? 0 : 1, turned: 1 }
+  // From then on page after page fills up, and slides away for the next.
+  const fills = most / REPEATS
+  const p = (t - WAITS) % (fills + TURNS)
+
+  return p < fills ? { letters: Math.min(most, 1 + Math.floor(p * REPEATS + 0.001)), turned: 1 } : { letters: 0, turned: (p - fills) / TURNS }
 }
-/** Whether there is something new on that page all the time. */
-export const isTyping = (t: number): boolean => typedAt(t).isBusy
-/** Before he is down on the key, the first time a page stands still, and a moment for a picture that never moves. */
+/** Before he is down on the key, and a moment in the middle of a page, for a picture that never moves and for one that begins there. */
 export const BEFORE_KEY = -25
-export const FULL_PAGE = typesFor(SPELLS[0][0]) - TURNS + 1
 export const STILL_PAGE = 8
 
 /** How far one letter is from the next, both ways. */
 const PITCH = 5
+/** How many go on a line, and how many lines on a page, on a screen of that size. */
+const roomOn = (w: number, h: number): readonly [across: number, down: number] => [Math.floor((w - 2) / PITCH), Math.floor((h - 2) / PITCH)]
+/** Whether there is a line on his page at least, and it doesn't slide just now: something to look at once he is awake. */
+export const isWritten = (t: number, [, , w, h]: readonly [number, number, number, number]): boolean => {
+  const [across, down] = roomOn(w, h)
+
+  return typedAt(t, across * down).letters >= across
+}
 /**
  * So many letters z in lines of `across`, from `x` and `y`. Drawn one by one each takes four pieces, and a whole page more than
  * the app draws in good time. So what they have in common is drawn in one go: the first stroke of all that are above each
@@ -82,19 +71,19 @@ const letters = (x: number, y: number, across: number, many: number): void => {
   times(Math.min(across, many) - 1, i => put(x + i * PITCH + 4, y, 1, deep(i + 1), PAPER))
   times(many, i => put(x + (i % across) * PITCH + 2, y + Math.floor(i / across) * PITCH + 1, 1, 1, INK))
 }
-/** The same where there is no room for any that small: a few large ones, or, with even less, only lines that get longer. */
+/** The same where there is no room for any that small: six large ones to a page, or, with even less, only three lines that get longer. `full` is how full it is, from 0 to 1. */
 const COARSE = ['####', '..#.', '.#..', '####'] as const
-const coarseLetters = (x: number, y: number, many: number): void => {
-  if (paint.isCoarsest) return times(Math.ceil(many / 10), j => r(x, y + j * 8, Math.min(28, (many - j * 10) * 3), 4, INK))
-  times(Math.ceil(many / 5), i => COARSE.forEach((row, j) => r(x + (i % 3) * 10 + row.indexOf('#') * 2, y + Math.floor(i / 3) * 10 + j * 2, (row.lastIndexOf('#') - row.indexOf('#') + 1) * 2, 2, INK)))
+const coarseLetters = (x: number, y: number, full: number): void => {
+  if (paint.isCoarsest) return times(Math.ceil(full * 3), j => r(x, y + j * 8, Math.min(28, (full * 3 - j) * 30), 4, INK))
+  times(Math.ceil(full * 6), i => COARSE.forEach((row, j) => r(x + (i % 3) * 10 + row.indexOf('#') * 2, y + Math.floor(i / 3) * 10 + j * 2, (row.lastIndexOf('#') - row.indexOf('#') + 1) * 2, 2, INK)))
 }
 /** The page on his screen, which fills with the letter his face is on. Once it is full it slides up, and an empty one follows. */
 export const zeds = (x: number, y: number, w: number, h: number, t: number): void => {
-  const { letters: many, turned } = typedAt(t)
-  const [across, down] = [Math.floor((w - 2) / PITCH), Math.floor((h - 2) / PITCH)]
+  const [across, down] = roomOn(w, h)
   const most = across * down
+  const { letters: typed, turned } = typedAt(t, most)
   r(x, y, w, h, PAPER)
-  if (paint.isCoarse) return coarseLetters(x + 2, y + (paint.isCoarsest ? 4 : 2), turned < 1 ? 0 : many)
+  if (paint.isCoarse) return coarseLetters(x + 2, y + (paint.isCoarsest ? 4 : 2), typed / most)
   // Two pixels of desk between one page and the next.
   const gone = Math.round((h + 2) * ease(turned, 0, 1))
   within(x, y, x + w, y + h, () => {
@@ -103,7 +92,6 @@ export const zeds = (x: number, y: number, w: number, h: number, t: number): voi
       r(x, y + h - gone, w, 2, PALE)
     }
     const top = turned < 1 ? y + h + 2 - gone : y
-    const typed = Math.min(most, many)
     if (typed > 0) letters(x + 2, top + 2, across, typed)
     // The cursor blinks until there is something to do.
     if (typed < most && (t >= 0 || Math.floor((t - BEFORE_KEY) / 5) % 2 === 0)) r(x + 2 + (typed % across) * PITCH, top + 2 + Math.floor(typed / across) * PITCH, 1, 4, INK)
@@ -143,6 +131,12 @@ const isShutAt = (t: number): boolean => isIn(t, 9, JERKS) || t >= DROPS
 const stillDown = ({ rung = 0, leaving = 0 }: Moment): number => (1 - ease(rung, LIFTS, IS_UP)) * (1 - ease(leaving, 0, 1))
 
 type Box = readonly [x: number, y: number, w: number, h: number]
+/** It is his head that lies there, so it is lower than all of him would be, and only a thin line of his clothes shows under it. */
+const HEAD = 11
+/** His clothes begin so many rows below the top of it. */
+const COLLAR = 10
+/** Where it lies, by its left side, by what it lies on, and by how wide it is there. */
+const lies = (x: number, ground: number, w: number): Box => [x, ground - HEAD, w, HEAD]
 /**
  * Where he falls asleep: his body as he sits or stands there, `up`, and as he lies, `down`, which is always the same box; how
  * far his left eye is from its left side at first, and how far apart they are; the top of what he lies on; how far his eyes
@@ -157,6 +151,8 @@ export type Bed = {
   line: number
   /** Where the clock stands: beside him, or on his other side if there is only room there. */
   clock: number
+  /** Where what he held comes to lie, by the end that was in his hand. */
+  drops: number
   /** How far something falls that drops off his face. */
   floor?: number
   side?: number
@@ -189,10 +185,11 @@ const legsTo = ([x, y, , h]: Box, ground: number): void => {
 }
 export const ON_LAPTOP: Bed = {
   up: [12, 27, 24, 17],
-  down: [17, 30, 27, 14],
+  down: lies(17, 44, 27),
   face: [7, 12],
   line: 41,
   clock: -12,
+  drops: 30,
   floor: 48,
   side: 3,
   lean: 2,
@@ -205,10 +202,11 @@ export const ON_LAPTOP: Bed = {
 /** He hops between two keys on this one, and lies the other way round if he is on the right one. */
 export const onGiant = (isRight: boolean): Bed => ({
   up: [isRight ? 14 : 6, 20, 24, 16],
-  down: [isRight ? 11 : 5, 26, 27, 14],
+  down: lies(isRight ? 11 : 5, 40, 27),
   face: [7, 12],
   line: 40,
   clock: 58,
+  drops: 2,
   behind: (p, box) => {
     legsTo(box, 40)
     leftArm(p, box, 28, 36)
@@ -217,10 +215,11 @@ export const onGiant = (isRight: boolean): Bed => ({
 })
 export const ON_BIG: Bed = {
   up: [12, 23, 24, 20],
-  down: [14, 28, 28, 14],
+  down: lies(14, 42, 28),
   face: [7, 12],
   line: 42,
   clock: 58,
+  drops: 3,
   perch: 40,
   behind: (p, box) => {
     if (p >= FLOPS) return
@@ -239,10 +238,11 @@ export const ON_BIG: Bed = {
 }
 export const ON_SMALL: Bed = {
   up: [10, 28, 24, 18],
-  down: [17, 33, 27, 14],
+  down: lies(17, 47, 27),
   face: [7, 12],
   line: 44,
   clock: 58,
+  drops: 11,
   floor: 48,
   side: 3,
   lean: 2,
@@ -255,12 +255,15 @@ export const ON_SMALL: Bed = {
 }
 /** Here the lid is between him and us, so he hangs over it. */
 const LID = 32
+/** His left hand, beside it. */
+const BESIDE = [2, 41] as const
 export const OVER_LID: Bed = {
   up: [10, 20, 24, 14],
-  down: [11, 21, 27, 14],
+  down: lies(11, 35, 27),
   face: [5, 12],
   line: 30,
   clock: 54,
+  drops: 1,
   floor: LID,
   lid: LID,
   behind: p => {
@@ -270,6 +273,10 @@ export const OVER_LID: Bed = {
     hand(38 - gone, 41)
   },
   over: (p, [x, , w]) => {
+    if (p <= 0.25) {
+      dressed.hold?.(...BESIDE)
+      hand(...BESIDE)
+    }
     if (p < FLOPS) return
     const long = Math.round(6 * Math.min(1, p))
     ;[x + 1, x + w - 6].forEach((q, i) => {
@@ -281,10 +288,11 @@ export const OVER_LID: Bed = {
 /** The message box, for when he had no computer. */
 const BOX: Bed = {
   up: [12, 28, 24, 16],
-  down: [11, 34, 27, 14],
+  down: lies(11, 48, 27),
   face: [4, 14],
   line: 48,
   clock: 58,
+  drops: 5,
   behind: (p, box) => {
     legsTo(box, 48)
     leftArm(p, box, 36, 44)
@@ -292,9 +300,11 @@ const BOX: Bed = {
   },
 }
 
-/** His body, `lean` of it bare at the top left, with all he wears. It is as wide as he is by now, and his clothes go along. */
-const lying = ([x, y, w, h]: Box, lean: number): void => {
-  paint.wider = w - 24
+/** His body, `lean` of it bare at the top left, with all he wears. It is as wide as he is by now, and his clothes go along. `p` is how far down
+ * he is: there the first row of them shows, whether he breathes in or out, and on the way there less and less. */
+const lying = ([x, y, w, h]: Box, lean: number, p: number): void => {
+  const [all, down] = [h - COLLAR, Math.max(0, Math.min(1, p))]
+  Object.assign(paint, { wider: w - 24, sunk: [y + h - Math.max(1, Math.round(all + (1 - all) * down)), down] })
   if (lean > 0) {
     r(x + lean, y, w - lean, 2, CLAY)
     r(x + lean / 2, y + 2, w - lean / 2, 3, CLAY)
@@ -302,6 +312,7 @@ const lying = ([x, y, w, h]: Box, lean: number): void => {
   } else r(x, y, w, h, CLAY)
   paint.head = [x, y]
   dressed.body?.(x, y, h)
+  paint.sunk = undefined
 }
 /** The key his face was on, which sticks to his cheek until it drops off. Below the top of the keys it is out of sight. */
 const stuckKey = (x: number, y: number, rung: number, floor: number): void => {
@@ -318,21 +329,24 @@ type Around = { behind: () => void; front: () => void; edge: number }
  * Him asleep there, or on his way down or up again. Nothing of him but his eyes, his arms and his legs moves in that box. What
  * he wears goes behind the screen, if it reaches that far, and never over it.
  */
-const sleeps = ({ up, down, face: [across, gap], line, floor = line, side = 0, lean = 0, lid, perch, behind, over }: Bed, around: Around, moment: Moment, hasKey: boolean): void => {
+const sleeps = ({ up, down, face: [across, gap], line, floor = line, side = 0, lean = 0, lid, perch, drops, behind, over }: Bed, around: Around, moment: Moment, hasKey: boolean): void => {
   const { t, rung, leaving = 0 } = moment
   const isWaking = rung !== undefined
   const p = downAt(t) * stillDown(moment)
+  // He lets go of what he holds as he drops off, and has it again before he is all the way up.
+  const letGo = Math.min((t - DROPS) / FALLS, (p - 0.15) / 0.5)
+  paint.isLetGo = letGo > 0
   // His eyes are a little behind the rest of him.
   const q = Math.max(0, downAt(t - 0.7) * stillDown({ ...moment, rung: Math.max(0, (rung ?? 0) - 0.7) }))
   const breath = t > LIES && !isWaking && leaving === 0 ? Math.round((1 - Math.cos(((t - LIES) / BREATH) * Math.PI * 2)) / 2) : 0
   const [x, y, w, h] = [0, 1, 2, 3].map(i => at(up[i] ?? 0, down[i] ?? 0, p)) as unknown as Box
-  const him = (from: number, to: number): void => within(from, -HEIGHT, to, lid ?? HEIGHT, () => lying([x, y - breath, w, h + breath], p > FLOPS ? lean : 0))
+  const him = (from: number, to: number): void => within(from, -HEIGHT, to, lid ?? HEIGHT, () => lying([x, y - breath, w, h + breath], p > FLOPS ? lean : 0, p))
   him(Math.max(x + w, around.edge), 2 * WIDTH)
   around.behind()
   behind(p, [x, y, w, h])
-  paint.lid = p >= FLOPS ? (perch ?? lid) : lid
+  Object.assign(paint, { lid: p >= FLOPS ? (perch ?? lid) : lid, isAside: lid !== undefined })
   him(-WIDTH, around.edge)
-  delete paint.lid
+  Object.assign(paint, { lid: undefined, isAside: false })
   paint.head = [x, y]
   // Awake again he looks at what he wrote, and blinks at it.
   const isAwake = (rung ?? 0) >= IS_UP - 2
@@ -347,6 +361,7 @@ const sleeps = ({ up, down, face: [across, gap], line, floor = line, side = 0, l
   paint.wider = 0
   around.front()
   over?.(p, [x, y, w, h])
+  if (letGo > 0) dressed.falls?.(Math.min(1, letGo), drops, lid === undefined ? undefined : [BESIDE[0] + 2, BESIDE[1]])
 }
 
 /** A computer without him: what is behind him, with whatever is on its screen, and the keys or the lid that he sits at, or sleeps on. */

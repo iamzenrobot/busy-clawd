@@ -4,7 +4,7 @@ import type { Doing, Everyone, Look as Outfit, Spent } from '../types'
 import { STILL_BAR } from './bar'
 import { cells } from './cells'
 import { greet, press, step } from './clicks'
-import { begin, betweenOf, dropOf, FRAMES_PER_TICK, hear, idleOf, isMoving, move, stillOf, stillTimeOf, tick, timeOf } from './motion'
+import { begin, betweenOf, dropOf, FRAMES_PER_TICK, hear, idleOf, isMoving, isTypingAway, move, stillOf, stillTimeOf, tick, timeOf } from './motion'
 import type { Live } from './motion'
 import { STILL_PAGE, zeds } from './nap'
 import { test } from './patient'
@@ -55,7 +55,8 @@ const film = (from: Doing, { room = 0, isStill = false, wears = NOBODY }: { room
         deliver(live, room, isStill)
         move(live, room, isStill)
         step(live, isStill)
-        see?.(now(), live, i % FRAMES_PER_TICK === 0 || isMoving(live))
+        // As `clawd.tsx` has it while somebody may be looking.
+        see?.(now(), live, i % FRAMES_PER_TICK === 0 || isMoving(live) || isTypingAway(live))
       }
       return now()
     },
@@ -92,7 +93,7 @@ const openEyes = (parts: readonly Part[]): number => parts.filter(([, , w, h, co
 // ---- Asleep ----
 
 /** Where he lies at each computer, and on the message box: the box he is, as the owner chose it. */
-const LIES: readonly (readonly [x: number, y: number, w: number, h: number])[] = [[17, 30, 27, 14], [5, 26, 27, 14], [14, 28, 28, 14], [17, 33, 27, 14], [11, 21, 27, 14]]
+const LIES: readonly (readonly [x: number, y: number, w: number, h: number])[] = [[17, 33, 27, 11], [5, 29, 27, 11], [14, 31, 28, 11], [17, 36, 27, 11], [11, 24, 27, 11]]
 /** The keys, or the lid, in front of him there: from where to where, and how far his arms may reach over it. */
 const KEYS: readonly (readonly [x: number, y: number, x2: number, y2: number, over: number])[] = [[40, 41, 84, 48, 0], [2, 40, 41, 48, 0], [4, 42, 44, 48, 1], [34, 44, 50, 48, 0], [6, 32, 38, 46, 6]]
 
@@ -104,9 +105,9 @@ test('asleep he is the same box at each computer, and what he lies on is never b
     const breaths = new Set<number>()
     play(300, parts => {
       const dots = dotsOf(parts)
-      // His sides, from under where his top gives way to above his arms.
-      const middle = y + 6
-      expect([computer, at(dots, x, middle), at(dots, x + w - 1, middle), at(dots, x - 1, middle) === CLAY, at(dots, x + w, middle) === CLAY]).toEqual([computer, CLAY, CLAY, false, false])
+      // His sides: the left one from under where his top gives way, and the right one from above the arm he leans over.
+      const [lower, higher] = [y + 6, y + 4]
+      expect([computer, at(dots, x, lower), at(dots, x + w - 1, higher), at(dots, x - 1, lower) === CLAY, at(dots, x + w, higher) === CLAY]).toEqual([computer, CLAY, CLAY, false, false])
       breaths.add([1, 0].find(up => at(dots, x + w - 2, y - up) === CLAY) ?? -1)
       expect([computer, himIn(dots, [left, top + over], [right, low]), himIn(dots, [x, y + h], [left, low])]).toEqual([computer, computer === 4 ? 13 : 0, computer === 0 ? 32 : computer === 3 ? 7 : 0])
       expect([shutEyes(parts), openEyes(parts)]).toEqual([2, 0])
@@ -150,7 +151,7 @@ test('he nods, jerks awake, breathes in, drops and settles, with his eyes behind
         eyes.push(shutEyes(parts))
       })
       const top = tops[0] ?? 0
-      const lies = isAtDesk ? (LIES[computer]?.[1] ?? 0) : 34
+      const lies = isAtDesk ? (LIES[computer]?.[1] ?? 0) : 37
       const nod = Math.max(...tops.slice(18, 38))
       const jerk = tops.slice(41, 60)
       // It sinks a little, is back, goes down further than it stays, and stays.
@@ -182,41 +183,69 @@ test('a line of letters is what it would be if each of them were drawn by itself
   }
 })
 
-test('his face types as a held key does, two or three pages, and then the page stands still for ten to twenty seconds, over and over', () => {
+test('his face types as a held key does: one letter, half a second of nothing, and then page after page without a pause', () => {
   const { live, tell, play } = film(doing('reply'))
   play(30)
   tell(out())
   while (live.scene !== 'nap') play(1)
   const typed: number[] = []
-  const still: number[] = []
-  let [pages, last, quiet, isSliding] = [0, 0, 0, false]
-  const spells: number[] = []
+  let [pages, last, quiet, longest, isSliding] = [0, 0, 0, 0, false]
   play(30 * 180, (parts, _, isDrawn) => {
     const zs = zsIn(parts)
-    if (typed.length < 60) typed.push(zs)
+    typed.push(zs)
     const slides = isTurning(parts)
+    // Only a full one makes way for the next.
+    if (slides && !isSliding) expect(last).toBe(24)
     if (slides && !isSliding) pages += 1
     isSliding = slides
-    if (zs === last && !slides) quiet += 1
-    else {
-      if (quiet > 60) {
-        still.push(quiet)
-        spells.push(pages)
-        pages = 0
-      }
-      quiet = 0
-    }
-    if (quiet > 60 && quiet < 290 && zs > 0) expect([zs, isDrawn && isMoving(live)]).toEqual([24, false])
+    quiet = zs === last && !slides ? quiet + 1 : 0
+    // Once the stream has begun there is something new in nearly every picture, and it is drawn.
+    if (pages > 0) longest = Math.max(longest, quiet)
+    if (pages > 0) expect(isDrawn).toBe(true)
     last = zs
   })
-  // Nothing until his face is down, then one letter, half a second of nothing, and then one more with every picture.
-  const first = typed.indexOf(1)
-  const next = typed.indexOf(2)
-  expect([first >= 0 || typed.every(n => n === 0), next === -1 || next - first >= 14]).toEqual([true, true])
-  expect([still.length >= 7, still.slice(1).every(n => n >= 300 && n <= 600), spells.slice(1).every(n => n === 2 || n === 3)]).toEqual([true, true, true])
+  const [first, next, more] = [typed.indexOf(1), typed.indexOf(2), typed.indexOf(3)]
+  expect([first > 60, next - first, more - next]).toEqual([true, 16, 1])
+  // More than two pages in three seconds, for as long as he lies there, and it never waits again.
+  expect([pages > 145 && pages < 160, longest <= 2]).toEqual([true, true])
 })
 
-test('asleep for hours, hardly anything is drawn, and he never sleeps standing up', () => {
+test('he goes on typing for days just as he did at first, and drawn afresh he is in the middle of a page', () => {
+  const { live, play } = film(out())
+  const page = (): string[] => {
+    const all: string[] = []
+    play(69, parts => void all.push(JSON.stringify(parts.filter(([x, y, w, h]) => x >= LEFT + 48 && x + w <= LEFT + 80 && y >= 6 && y + h <= 32))))
+    return all
+  }
+  const begun = zsIn(play(1))
+  expect([begun > 5 && begun < 24, live.shown?.t]).toEqual([true, 8 + 1 / 3])
+  play(45)
+  const early = page()
+  // Two pages of 24 letters, one more in each picture, and each sliding away.
+  expect(new Set(early).size > 30).toBe(true)
+  // Two pages take 23 tenths of a second here. As far on after 30 days as after a moment, he is at the same letter in every picture.
+  if (live.shown !== undefined) live.shown.t += 23 * Math.round((30 * 24 * 36000) / 23) - 23
+  expect(page()).toEqual(early)
+  expect([Object.keys(live.shown ?? {}), (live.shown?.t ?? 0.5) * 3 - Math.round((live.shown?.t ?? 0.5) * 3)]).toEqual([['act', 't'], 0])
+})
+
+test('whenever it rings, there are letters on his page for him to look at once he is up, and it does not slide any more', () => {
+  for (let when = 0; when < 40; when += 3) {
+    const { live, tell, play, set } = film(out())
+    play(60 + when)
+    set(UNTIL)
+    tell(doing('idle'))
+    const pages = new Set<string>()
+    // From just before he lifts his head until he clears the page.
+    play(200, parts => {
+      if (live.scene === 'nap' && live.rung !== undefined && live.rung >= 20 && live.rung < 40) pages.add(`${zsIn(parts)} ${isTurning(parts)}`)
+    })
+    const [page = ''] = pages
+    expect([when, pages.size, Number(page.split(' ')[0]) >= 6, page.endsWith('false')]).toEqual([when, 1, true, true])
+  }
+})
+
+test('asleep for hours, hardly anything is drawn but the letters he types, and he never sleeps standing up', () => {
   for (const [how, more] of WAYS) {
     const { live, play, set } = film(out(more))
     play(60)
@@ -231,8 +260,9 @@ test('asleep for hours, hardly anything is drawn, and he never sleeps standing u
       drawn += now === last ? 0 : 1
       last = now
     })
-    // Fewer than one picture in five is a new one, and at his cocoa fewer than half.
-    expect([how, drawn / frames < (how === 'nightcap' ? 0.5 : 0.25), most, most <= 113]).toEqual([how, true, most, true])
+    // Fewer than one picture in four is a new one, and at his cocoa fewer than half. Only his page has a new letter in nearly each.
+    const isTyping = how === 'slump' && more.isAtDesk !== false
+    expect([how, drawn / frames < (isTyping ? 1 : how === 'nightcap' ? 0.5 : 0.25), most, most <= 113]).toEqual([how, true, most, true])
     if (how === 'nightcap') continue
     for (let hour = 0; hour < 5; hour++) {
       set(UNTIL - HOUR)
@@ -339,11 +369,11 @@ test('in a terminal they read in both styles: a page, a clock without digits, an
       for (const [scene, computer] of [...ALL.map(computer => ['nap', computer] as const), ['flop', 0] as const]) {
         const picture = (letters: number, up: number): Part[] => frame(scene, 79, computer, { act: 'zeds', t: letters }, undefined, 0, undefined, false, { clock: { text: '20:38', gone: 0.5, up } })
         const text = (parts: readonly Part[]): string => JSON.stringify(cells(parts, 0, style))
-        const parts = picture(60, 1)
+        const parts = picture(STILL_PAGE, 1)
         expect([style, scene, computer, isInside(parts), parts.length <= 60, parts.some(([, , w, , color]) => color === PALE && w === 1)]).toEqual([style, scene, computer, true, true, false])
         // There is a difference to be seen between a page with something on it and one without, and with a clock and without one.
-        if (scene === 'nap') expect(text(picture(60, 1)) === text(picture(-1, 1))).toBe(false)
-        expect(text(picture(60, 1)) === text(picture(60, 0))).toBe(false)
+        if (scene === 'nap') expect(text(picture(STILL_PAGE, 1)) === text(picture(-1, 1))).toBe(false)
+        expect(text(picture(STILL_PAGE, 1)) === text(picture(STILL_PAGE, 0))).toBe(false)
         expect([style, scene, computer, cells(parts, 0, style).flat().some(({ color, backgroundColor }) => color === CLAY || backgroundColor === CLAY)]).toEqual([style, scene, computer, true])
       }
     } finally {

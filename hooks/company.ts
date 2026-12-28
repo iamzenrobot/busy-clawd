@@ -10,9 +10,12 @@ import { MOST_HELPERS } from './pixels'
  * those loads him afresh, and then he forgets what he is at and swaps all his minis for new ones.
  */
 export const COMPANY = [
-  [MOST_HELPERS, 'Up to five'],
-  [1, 'One'],
-  [0, 'None'],
+  [MOST_HELPERS, 'up to five'],
+  [4, 'four'],
+  [3, 'three'],
+  [2, 'two'],
+  [1, 'one'],
+  [0, 'none'],
 ] as const
 const company = atom({ plugin: 'busy-clawd', key: 'company' } as const, null as number | null)
 

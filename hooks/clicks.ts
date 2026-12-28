@@ -1,12 +1,13 @@
 import type { ClientPointerEvent } from 'claude-code'
 
 import { IDLES } from './idles'
-import { FRAMES_PER_TICK, hasMoment, isAway, isNapping, timeOf, wake } from './motion'
+import { FRAMES_PER_TICK, hasMoment, isAtNote, isAway, isNapping, timeOf, wake } from './motion'
 import type { Live } from './motion'
 import { LIES } from './nap'
 import { CLAY, clicked, dressed, eyes, HAND, HEIGHT, INK, LEFT, LINE, miniEyes, paint, put } from './pixels'
 import { frame, HELPER_WIDTH, isScreenAct, MOST_HELPERS, PER_COLUMN, PER_ROW } from './scenes'
 import type { Idle, Part, Scene } from './scenes'
+import { isNoticing } from './trying'
 
 /**
  * How he and his helpers answer a click. It is all laid over what they were doing: whoever is clicked first finishes the
@@ -108,8 +109,8 @@ const restOfMini = (id: number, now: number): number => {
 
 const greetHim = (live: Live, parts: readonly Part[], his: number): void => {
   const { him } = of(live)
-  // Nor once there is something else for him to do: he is finishing off already, or about to shake his head.
-  if (him.hello !== undefined || live.arriving !== undefined || live.swap !== undefined || live.finishing !== undefined || live.rung !== undefined || live.shake !== undefined || live.scene === 'done') return
+  // Nor once there is something else for him to do: he is finishing off already.
+  if (him.hello !== undefined || live.arriving !== undefined || live.swap !== undefined || live.finishing !== undefined || live.rung !== undefined || live.scene === 'done' || isAtNote(live) || isNoticing(live)) return
   const isAsleep = live.scene === 'sleep'
   // Work that has just come in gets him up by itself.
   if (isAsleep && live.wanted !== 'sleep') return

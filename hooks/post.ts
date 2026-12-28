@@ -2,10 +2,11 @@ import type { Mail } from '../types'
 import { isLookingUp } from './clicks'
 import { ARRIVES, changesHands, COMES, fliesFor, isLetter, isThrown, landsAt, lastsFor, LEAST_READ, LETTER, MESSAGE, messageOf, opens, opensAt, READING_STILL, READS, stillAt, thrownFrom } from './mail'
 import type { Reading, Show } from './mail'
-import { besideHim, change, COVER, DUCK, FINISH, FRAMES_PER_TICK, isExpecting, isFinished, isSameSeat, isThrough, LINGER, moveHands, newMini, seatOf } from './motion'
+import { besideHim, change, COVER, DUCK, FINISH, FRAMES_PER_TICK, isAtNote, isExpecting, isFinished, isSameSeat, isThrough, LINGER, moveHands, newMini, seatOf } from './motion'
 import type { Live, Mini } from './motion'
 import { pick } from './repertoire'
-import { computerAt, handsRest, HOPPER, isFromRight, isScreenAct } from './scenes'
+import { computerAt, handsRest, HOPPER, isFromRight, isScreenAct, isSitting } from './scenes'
+import { isNoticing } from './trying'
 
 /**
  * When he sends or gets a message, and what cuts it short. It plays over what he is doing: he finishes the movement he is
@@ -31,7 +32,7 @@ const setMoment = (show: Show, isStill: boolean): void => {
 }
 
 /** Whether what he is to do next takes him from his work, so that no message may keep him. */
-const mustGo = (live: Live): boolean => seatOf(live.wanted, 0) === -1 || live.wanted === 'nap' || !isSameSeat(live) || live.wanted === 'pause' || live.wanted === 'lost'
+const mustGo = (live: Live): boolean => seatOf(live.wanted, 0) === -1 || live.wanted === 'nap' || !isSameSeat(live) || (isSitting(live.wanted) && live.wanted !== 'think')
 const isForSession = (mail: Mail): boolean => mail.to === undefined
 const helperOf = (live: Live, id: number | undefined): Mini | undefined => live.helpers.find(helper => helper.id === id)
 /** Whether a helper can be seen beside him, now or once it comes up. */
@@ -286,7 +287,7 @@ export const deliver = (live: Live, room: number, isStill: boolean): void => {
   else if (post.waiting.length === 0) delete live.stop
   else if (live.swap === DUCK && seatOf(live.scene, 0) !== -1 && live.scene !== 'nap' && post.waiting[0]?.mail.way === 'in') beginShow(live, room, isStill, true)
   // Asleep on his keyboard he gets up to his work first, or he would have hands and eyes for nothing.
-  else if (live.swap !== undefined || live.finishing !== undefined || isGoing || seatOf(live.scene, 0) === -1 || live.scene === 'nap' || live.off !== undefined || isLookingUp(live)) delete live.stop
+  else if (live.swap !== undefined || live.finishing !== undefined || isGoing || seatOf(live.scene, 0) === -1 || live.scene === 'nap' || live.off !== undefined || isLookingUp(live) || isAtNote(live) || isNoticing(live)) delete live.stop
   else {
     if (live.stop === undefined) {
       live.stop = 0

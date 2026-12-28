@@ -4,9 +4,9 @@ import type { Engine } from 'claude-code/testing'
 
 import { columnsFor } from './cells'
 import { test } from './patient'
-import { sideFrom, sideTyped, spotOf } from './side'
-import type { Spot } from './side'
-import { NO_PLACE, STANDS } from './terminal'
+import { standFrom, standTyped, spotOf } from './stand'
+import type { Spot } from './stand'
+import { NO_PLACE, SENT_AWAY, STANDS } from './terminal'
 
 // Where along the message box he stands: at the right end unless something else was picked, and never outside of it.
 
@@ -40,8 +40,8 @@ const spot = async (ui: Mounted): Promise<unknown[]> => [
 ]
 
 test('whatever nonsense is kept or typed, he stays at the right end', () => {
-  expect(['left', 'center', 'right', undefined, null, 'LEFT', 3, {}].map(sideFrom)).toEqual(['left', 'center', 'right', 'right', 'right', 'right', 'right', 'right'])
-  expect(['left', ' Center ', 'RIGHT', '', 'on', 'left a bit'].map(sideTyped)).toEqual(['left', 'center', 'right', undefined, undefined, undefined])
+  expect(['left', 'center', 'right', undefined, null, 'LEFT', 3, {}].map(standFrom)).toEqual(['left', 'center', 'right', 'right', 'right', 'right', 'right', 'right'])
+  expect(['left', ' Center ', 'RIGHT', '', 'on', 'left a bit'].map(standTyped)).toEqual(['left', 'center', 'right', undefined, undefined, undefined])
 })
 
 test('at every width he and his minis are within the message box and clear of its words, and left is never right of center', () => {
@@ -65,7 +65,7 @@ for (const [surface, columns, spots] of [
     const kept = engine(on)
     await start($, surface)
     for (const side of ['left', 'center', 'right'] as const) {
-      kept.set('side', side)
+      kept.set('stand', side)
       await $.turn.start({ text: 'hi', turnId: side })
       const ui = await $.ui.mount(place(surface, columns))
       expect([side, await spot(ui)]).toEqual([side, [...spots[side]]])
@@ -73,21 +73,35 @@ for (const [surface, columns, spots] of [
     }
   })
 
+test('in the app a larger or smaller him stays clear of the words as well', async ($, on) => {
+  for (const size of [0.75, 1.5]) {
+    const { right, room } = spotOf('left', { columns: 123, his: 18 * size, mini: 7.125 * size, room: 5, least: 3, words: 30 })
+    expect([right + 18 * size <= 93, right + 18 * size > 92, room]).toEqual([true, true, 0])
+  }
+  engine(on, new Map([['stand', 'center']]))
+  await start($, 'desktop')
+  const ui = await $.ui.mount(place('desktop', 150))
+  expect(await spot(ui)).toEqual([53, 3])
+  await ui.unmount()
+})
+
 test('picked in his wardrobe or typed, he moves at once, and it is kept', async ($, on) => {
   const kept = engine(on)
   await start($)
   const him = await $.ui.mount(place('terminal', 40))
   expect(await spot(him)).toEqual([3, 1])
   const ui = await $.ui.mount(wardrobe)
-  await ui.press({ key: 'side-animations' })
-  await ui.press({ key: 'side-left' })
-  expect([await spot(him), kept.get('side')]).toEqual([[16, 0], 'left'])
+  await ui.press({ key: 'side-settings' })
+  await ui.press({ key: 'stand-left' })
+  expect([await spot(him), kept.get('stand')]).toEqual([[16, 0], 'left'])
   expect(await type($, 'center')).toBe(STANDS.center)
-  expect([await spot(him), kept.get('side')]).toEqual([[8, 0], 'center'])
+  expect([await spot(him), kept.get('stand')]).toEqual([[8, 0], 'center'])
   expect(await type($, 'right')).toBe(STANDS.right)
-  expect([await spot(him), kept.get('side')]).toEqual([[3, 1], 'right'])
+  expect([await spot(him), kept.get('stand')]).toEqual([[3, 1], 'right'])
   await ui.unmount()
   await him.unmount()
+  await type($, 'off')
+  expect(await type($, 'left')).toBe(`${STANDS.left} ${SENT_AWAY}`)
 })
 
 test('in the classic layout he goes all the way, and where he doesn’t come it says so', async ($, on) => {

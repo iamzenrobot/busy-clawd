@@ -10,16 +10,22 @@ import type { Listed } from './team'
 export type News =
   // ---- A response ----
   /**
-   * Somebody wants something: a person, another session, an agent of his, or nobody, as when something scheduled goes off or a
+   * Somebody wants something: a person, here or from their `phone`, another session, an agent of his, or nobody, as when something scheduled goes off or a
    * note says how something in the background goes on. `over` are those which that note says are over, and `isOngoing` is one with
    * other news. It only comes `isMeanwhile` if a response is under way, and otherwise it starts the next.
    */
-  | { is: 'asked'; by: 'person' | 'session' | 'agent' | 'schedule' | 'note'; over: readonly string[]; isOngoing: boolean; isMeanwhile: boolean }
+  | { is: 'asked'; by: 'person' | 'phone' | 'session' | 'agent' | 'schedule' | 'note'; over: readonly string[]; isOngoing: boolean; isMeanwhile: boolean }
   /** A response comes up, and it begins once he has heard what time it is, `at`, if that matters. */
   | { is: 'comesUp' }
   | { is: 'begins'; at: number | undefined }
   | { is: 'ends'; how: 'answer' | 'refusal' | 'error' | 'aborted' }
   | { is: 'endedAt'; at: number }
+  /** Claude's safeguards stopped a request of his. Claude Code may try again or go on with another model by itself, or ask you to choose. */
+  | { is: 'flagged' }
+  /** Claude Code waits until you have answered something. */
+  | { is: 'waitsForYou' }
+  /** It has taken so many seconds by now. That is only heard if he is to celebrate no others. */
+  | { is: 'takesLong'; seconds: number }
   /** Someone said no to a permission, and the response is about to end because of that. */
   | { is: 'toldNo' }
   /** Another conversation takes this one's place. */
@@ -49,14 +55,16 @@ export type News =
   | { is: 'stuck' }
   | { is: 'maybeThrough' }
   | { is: 'through' }
-  /** Why a response is about to end in an error: there was no answer, there is no usage left, or something else. */
-  | { is: 'failed'; why: 'noAnswer' | 'noUsage' | 'other' }
+  /** Why a response is about to end in an error: there was no answer, there is no usage left, he isn't let in (which is being tried out), or something else. */
+  | { is: 'failed'; why: 'noAnswer' | 'noUsage' | 'noEntry' | 'other' }
   /** What was found out about usage: he is out of it, or there is some. */
   | { is: 'usage'; spent: Spent | undefined }
 
   // ---- His agents ----
   | { is: 'agentBegan'; id: string }
   | { is: 'agentEnded'; id: string; how: Cut | undefined }
+  /** That one is part of a workflow, and of which run of it. */
+  | { is: 'inSwarm'; id: string; run: string }
   /** One of them starts an agent itself. */
   | { is: 'startsAgents' }
   /** All of them, looked up for the place of one, or to count them. `asOf` is how much he had heard of them by then. */
@@ -73,7 +81,8 @@ export type News =
   | { is: 'letter'; way: Mail['way'] }
 
   // ---- What is left running beside him ----
-  | { is: 'leftRunning'; one: Running }
+  /** Something was left running, for so many milliseconds at most if that is known. */
+  | { is: 'leftRunning'; one: Running; lasts?: number }
   /** An agent left it running, not he. */
   | { is: 'theirs'; id: string }
   /** All that still runs, whoever left it. */
@@ -81,3 +90,17 @@ export type News =
   | { is: 'over'; id: string; how: How }
   /** Nothing was heard of any of a kind for so long that it is as good as over. */
   | { is: 'forgotten'; kind: string }
+
+  // ---- What waits for its time ----
+  /** All the loops and reminders there are: how many that go off once, and how many that do so again and again. */
+  | { is: 'planned'; once: number; often: number }
+
+  // ---- What is being tried out: it only comes if that is ticked ----
+  /** How full the conversation is, where 1 is when Claude Code compacts it. */
+  | { is: 'fills'; full: number }
+  /** You wrote something while he works, and Claude has it now. */
+  | { is: 'page' }
+  /** A command of his has failed. */
+  | { is: 'mishap' }
+  /** Whether Claude is in plan mode. */
+  | { is: 'planMode'; isPlanning: boolean }

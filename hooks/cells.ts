@@ -232,6 +232,12 @@ export const cells = (parts: readonly Part[], room: number, style: Style, isPlai
     [before, after].every((one, i) => one?.[4] === INK && part[4] === INK && one[2] === part[2] && one[0] === part[0] + (i * 2 - 1) * part[2] && one[1] === part[1] + part[3])
   const isOpenEye = (part?: Part): boolean => part?.[4] === INK && part[2] === 2 && part[3] === 4
   const isMiniEye = ([, , w, h, color]: Part): boolean => color === INK && w === 1 && h === 2
+  /** Whether something shows through the character that this dot is in. */
+  const isOpen = (x: number, y: number): boolean => {
+    const [column, row] = [x & ~1, Math.floor(y / deep) * deep]
+
+    return Array.from({ length: deep * 2 }, (_, i) => dots[(row + (i >> 1)) * width + column + (i & 1)]).includes(undefined)
+  }
   const fill = (color: string, left: number, top: number, right: number, bottom: number): void => {
     for (let j = top; j < bottom; j++) if (left < right) dots.fill(color, j * width + left, j * width + right)
   }
@@ -247,6 +253,10 @@ export const cells = (parts: readonly Part[], room: number, style: Style, isPlai
       // Halfway between two dots each eye goes toward the other, or one of them would end up on the edge of his face.
       const isSecond = isOpenEye(parts[i - 1]) && parts[i - 1]?.[1] === y
       if (isSecond) [left, right] = [Math.ceil((x + marginFor(room) - 1) / 2), Math.ceil((x + marginFor(room) + 1) / 2)]
+      // The top of one that he looks up with can end up in a character with the edge of his head, where what is behind him shows
+      // through: on a light terminal it was white. So it goes down to where there is nothing but him.
+      const below = (Math.floor(top / deep) + 1) * deep
+      if (top >= 0 && bottom > below && isOpen(left, top)) [top, bottom] = [below, bottom + below - top]
     }
     if (isPeak(part, [parts[i - 1], parts[i + 1]])) [top, bottom] = [Math.round((y + h) / tall) - 1, Math.round((y + h) / tall)]
     // A frame that would end up behind its screen comes out a dot on that side, and where there is no more room the screen

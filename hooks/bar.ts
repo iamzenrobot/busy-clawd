@@ -1,4 +1,5 @@
 import type { Look } from '../types'
+import { FALLS, HIS_HAND, lettingGo } from './held'
 import { during, him, isIn } from './idles'
 import { ownHat, worn } from './minis'
 import { BLUE, CLAY, ease, edge, GOLD, GREEN, HAND, hand, INK, LINE, MINT, paint, PALE, PAPER, put, r, times } from './pixels'
@@ -12,6 +13,8 @@ const LIGHT_WOOD = '#cfa468'
 /** The top of the bar, and how wide it is. */
 const BAR = 40
 const BAR_WIDE = 71
+/** Where what he holds lies meanwhile: behind him, seen between his feet, and in nobody's way. */
+const UNDER_BAR = 30
 /** Draws something `down` pixels further down, so that it slides up from behind the message box. */
 const lowered = (down: number, draw: () => void): void => {
   const { drop } = paint
@@ -96,7 +99,8 @@ export const atTheBar = (moment: Moment, [first, second]: readonly [Look, Look],
   const [his, its, other] = [sip(0), sip(1), sip(2)]
   const isHappy = cheers > 0.3
   paint.into = w
-  him({ look: his > 0.6 ? 'shut' : isHappy ? 'happy' : 'open', ex: isIn(p, 34, 46) ? -2 : isIn(p, 56, 68) ? 2 : 0, right: Math.max(his, 4 * cheers) })
+  // There is somebody beside him, so what he holds goes under the bar.
+  lettingGo(w * Math.min(1, t / FALLS), UNDER_BAR, () => him({ look: his > 0.6 ? 'shut' : isHappy ? 'happy' : 'open', ex: isIn(p, 34, 46) ? -2 : isIn(p, 56, 68) ? 2 : 0, right: Math.max(his, 4 * cheers) }), HIS_HAND, true)
   paint.into = 1
   // The right one is a little away from its glass, or that would be over one of its eyes all evening.
   ;([[-9, first, GOLD, its, 10], [43, second, GREEN, other, 14]] as const).forEach(([x, look, hat, sips, from], i) => {

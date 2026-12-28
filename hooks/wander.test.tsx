@@ -112,7 +112,7 @@ test('the little terminal stays up while he comes back from far off to think on 
   for (const wander of WANDERS) {
     const { live, next } = at(wander.which, farthest(wander))
     live.doing = doing({ shell: 'running' })
-    live.leftOn = { risen: 13, ducked: 0, age: 0, how: 'running' }
+    live.leftOn = { what: 'command', risen: 13, ducked: 0, age: 0, how: 'running' }
     hear(live, doing({ act: 'ponder', shell: 'running' }))
     for (let i = 0; i < 40; i++) {
       next()

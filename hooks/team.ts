@@ -2,6 +2,7 @@ import type { Cut, Doing } from '../types'
 import { without } from './clock'
 import type { Waits } from './clock'
 import { LOOKS, nextLook } from './motion'
+import { MOST_HELPERS } from './pixels'
 
 /** The agents that work for him: who is there, where each of them sits and what it looks like, and how each of them ends. */
 
@@ -34,10 +35,18 @@ export type Team = {
   cut: NonNullable<Doing['cut']>
   /** How the last one that ended did. */
   ended?: 'done' | Cut
+  /** The workflow that is running, or the last one. */
+  swarm?: Swarm
   /** How many messages are on their way out. */
   sending: number
   waits: Waits
 }
+/**
+ * The agents of a workflow. They come and go by the dozen, so only how many began and how many are done is kept, and who of them is
+ * `at` work. `runs` has the workflows that run at the same time and count as one, and isn't there after a reload: whichever comes
+ * next goes on with it. `number` is the how-manieth it is, and `way` how it looks.
+ */
+type Swarm = { number: number; way: number; runs?: readonly string[]; at: readonly string[]; begun: number; done: number; isStopped?: boolean }
 export const NOBODY: Team = { agents: [], working: [], born: 0, heard: 0, since: 0, isDeep: false, looks: [], lingering: [], cut: [], sending: 0, waits: {} }
 /** An agent as it is listed: at work, one that has yet to begin, or how it ended. */
 export type Listed = { id: string; name?: string; parent?: string; is: 'working' | 'notYet' | 'done' | Cut }
@@ -153,7 +162,38 @@ const leaves = (team: Team, id: string, how?: Cut): Team => {
   return left.working.filter(other => other.with === id).reduce(seat, hasMini(one) ? linger(left, one.number, how === undefined ? LEAVES : GIVES_OUT) : left)
 }
 export const hearsStart = (team: Team, id: string): Team => joins(hears(team, id), id)
-export const hearsEnd = (team: Team, id: string, how?: Cut): Team => leaves(hears(team, id), id, how)
+export const hearsEnd = (team: Team, id: string, how?: Cut): Team => leavesSwarm(leaves(hears(team, id), id, how), id, how)
+
+// ---- Workflows ----
+
+const leavesSwarm = (team: Team, id: string, how?: Cut): Team => {
+  const { swarm } = team
+  if (swarm?.at.includes(id) !== true) return team
+
+  return { ...team, swarm: { ...swarm, at: swarm.at.filter(other => other !== id), done: swarm.done + (how === undefined ? 1 : 0), isStopped: how === 'stopped' } }
+}
+/** Whether an agent of this run begins another swarm: nobody of the last one is at work, and it isn't another part of the same. */
+export const isNewSwarm = ({ swarm }: Team, run: string): boolean => swarm === undefined || (swarm.at.length === 0 && swarm.runs?.includes(run) === false)
+/** One of them is part of a workflow. That may only be heard once it is at work, or even done. */
+export const joinsSwarm = (team: Team, id: string, run: string, way: number): Team => {
+  const last = team.swarm
+  const swarm: Swarm = last === undefined || isNewSwarm(team, run) ? { number: (last?.number ?? 0) + 1, way, at: [], begun: 0, done: 0 } : last
+  if (swarm.at.includes(id)) return team
+  const { runs = [] } = swarm
+  const now: Team = { ...team, swarm: { ...swarm, runs: runs.includes(run) ? runs : [...runs, run], at: [...swarm.at, id], begun: swarm.begun + 1, isStopped: false } }
+  const number = agentOf(team, id)?.number
+  const isOver = number !== undefined && workOf(team, id) === undefined
+
+  return isOver ? leavesSwarm(now, id, team.cut.find(one => one.id === number)?.how) : now
+}
+/** What the drawing is told of it, once there are more than fit beside him. */
+export const swarmOf = ({ swarm }: Team): Doing['swarm'] =>
+  swarm === undefined || swarm.begun <= MOST_HELPERS
+    ? undefined
+    : { run: swarm.number, done: swarm.done, way: swarm.way, ...(swarm.at.length === 0 && { over: swarm.isStopped === true ? 'stopped' : 'done' }) }
+/** After a reload nobody knows any more who was part of it, but how far it was. */
+export const swarmAgain = (last: Doing['swarm']): Pick<Team, 'swarm'> =>
+  last === undefined ? {} : { swarm: { number: last.run, way: last.way, at: [], begun: MOST_HELPERS + 1 + last.done, done: last.done, isStopped: true, ...(last.over !== undefined && { runs: [] }) } }
 /** One of them starts agents, so from now on it matters who starts one. */
 export const startsAgents = (team: Team): Team => (team.isDeep ? team : { ...team, isDeep: true })
 /** It was looked up who started this one, so that it gets its place. One that isn't listed is taken to be Claude's own. */
@@ -208,4 +248,6 @@ export const startsOver = (team: Team): Team => ({
   lingering: [],
   cut: [],
   waits: {},
+  // The next is another, whatever it is part of.
+  ...(team.swarm && { swarm: { ...team.swarm, runs: [], at: [], isStopped: true } }),
 })

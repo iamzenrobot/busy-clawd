@@ -13,7 +13,7 @@ import type { Listed } from './team'
 const GIVEN: Given = { chosen: {}, random: () => 0.5 }
 const after = (...all: (News | News['is'])[]): Mind => from(AT_FIRST, ...all)
 const from = (mind: Mind, ...all: (News | News['is'])[]): Mind => all.reduce((now, news) => hear(now, typeof news === 'string' ? ({ is: news } as News) : news, GIVEN), mind)
-const asked = (by: 'person' | 'session' | 'agent' | 'schedule' | 'note' = 'person', more: { over?: readonly string[]; isOngoing?: boolean; isMeanwhile?: boolean } = {}): News => ({ is: 'asked', by, over: [], isOngoing: false, isMeanwhile: false, ...more })
+const asked = (by: 'person' | 'phone' | 'session' | 'agent' | 'schedule' | 'note' = 'person', more: { over?: readonly string[]; isOngoing?: boolean; isMeanwhile?: boolean } = {}): News => ({ is: 'asked', by, over: [], isOngoing: false, isMeanwhile: false, ...more })
 const begins = (at?: number): News => ({ is: 'begins', at })
 const ends = (how: 'answer' | 'refusal' | 'error' | 'aborted' = 'answer'): News => ({ is: 'ends', how })
 const writes = (act: Act, id?: string): News => ({ is: 'writes', act, ...(id !== undefined && { id }) })
@@ -85,9 +85,38 @@ test('how a response ends', () => {
   expect(actOf(from(working, ends()))).toBe('done')
   expect(actOf(from(working, ends('aborted')))).toBe('pause')
   expect(actOf(after(...BUSY, ends('aborted')))).toBe('idle')
-  expect(actOf(from(working, 'toldNo', ends()))).toBe('pause')
+  expect(actOf(from(working, 'toldNo', ends()))).toBe('idle')
   expect(actOf(from(working, { is: 'failed', why: 'noAnswer' }, ends('error')))).toBe('lost')
   expect(actOf(from(working, { is: 'failed', why: 'other' }, ends('error')))).toBe('pause')
+})
+
+test('after a no to a permission he is on his feet at once, and the next message is like any other', () => {
+  const working = after(...BUSY, writes('code'), 'answered')
+  const saysNo = ['toldNo', ends(), { is: 'endedAt', at: 100_000 }] as const
+  const isToldNo = (mind: Mind): boolean => doingOf(mind).isToldNo === true
+  const told = from(working, ...saysNo)
+  expect([actOf(told), isToldNo(told), told.isAtDesk]).toEqual(['idle', true, false])
+  // He isn't told before the response is over: until then nobody knows whether it is.
+  expect(isToldNo(from(working, 'toldNo'))).toBe(false)
+  // However soon the next one comes, he thinks about it on his feet, and it is another job.
+  for (const at of [100_100, 120_000, 900_000]) {
+    const next = from(told, asked(), begins(at))
+    expect([at, actOf(next), isToldNo(next), next.computer === told.computer]).toEqual([at, 'ponder', false, false])
+    expect([at, actOf(from(next, 'asks', writes('reply'), 'answered', ends()))]).toEqual([at, 'done'])
+  }
+  // Also if he had only news to look at, or hadn't sat down yet.
+  expect(actOf(from(told, asked('schedule'), begins(200_000), 'asks', writes('command'), ...saysNo))).toBe('idle')
+  expect(actOf(after(...BUSY, ...saysNo))).toBe('idle')
+  // Claude goes on after all, and he with it.
+  const goesOn = from(working, 'toldNo', 'asks', 'thinks')
+  expect([actOf(goesOn), actOf(from(goesOn, 'answered', ends())), isToldNo(from(goesOn, 'answered', ends()))]).toEqual(['think', 'done', false])
+  // While anyone is still working for him he stays at his desk with them, and gets up as he always does afterwards.
+  const watching = from(working, tool('1', 'team'), began('a'), over('1'), ...saysNo)
+  expect([actOf(watching), isToldNo(watching), watching.isAtDesk]).toEqual(['team', false, true])
+  expect([actOf(from(watching, ended('a'))), isToldNo(from(watching, ended('a')))]).toEqual(['idle', false])
+  // Stopped by hand is something else.
+  const stopped = from(working, ends('aborted'))
+  expect([actOf(stopped), isToldNo(stopped), stopped.isAtDesk]).toEqual(['pause', false, true])
 })
 
 test('with agents still at work he keeps an eye on them, and only celebrates once they are done as well', () => {
@@ -138,12 +167,11 @@ test('he minds the second failed try in a row, or the first if nothing comes aft
   expect(from(after(), 'triesAgain').line.waits).toEqual({})
 })
 
-test('messages and refusals are numbered each by itself, and only the latest are kept', () => {
+test('messages are numbered, and only the latest are kept', () => {
   const letter: News = { is: 'letter', way: 'in' }
-  const refused = after(...BUSY, letter, ends('refusal'), asked(), begins(), letter, ends('refusal'))
-  expect([doingOf(refused).mail, doingOf(refused).refusals]).toEqual([[{ id: 1, way: 'in' }, { id: 2, way: 'in' }], 2])
-  const many = after(...BUSY, ...Array.from({ length: 20 }, () => letter), ends('refusal'))
-  expect([doingOf(many).mail?.map(({ id }) => id), doingOf(many).refusals]).toEqual([[13, 14, 15, 16, 17, 18, 19, 20], 1])
+  expect(doingOf(after(...BUSY, letter, ends(), asked(), begins(), letter, ends())).mail).toEqual([{ id: 1, way: 'in' }, { id: 2, way: 'in' }])
+  const many = after(...BUSY, ...Array.from({ length: 20 }, () => letter), ends())
+  expect(doingOf(many).mail?.map(({ id }) => id)).toEqual([13, 14, 15, 16, 17, 18, 19, 20])
   // He has no hands free for one, or no response to read it in.
   expect(doingOf(after(...BUSY, { is: 'compacts', id: 1 }, letter)).mail).toBe(undefined)
   expect(doingOf(after(letter)).mail).toBe(undefined)
@@ -200,15 +228,64 @@ test('what is left running beside him goes on until the last is over, however he
   expect(doingOf(after(...BUSY, { is: 'theirs', id: 'z' }, { is: 'listed', all: [{ id: 'z', kind: 'command' }] })).shell).toBe(undefined)
   // Another conversation changes nothing about it.
   expect(doingOf(from(two, 'startsOver')).shell).toBe('running')
+  // A watch goes by itself, and only its news is counted.
+  const watches = from(two, { is: 'leftRunning', one: { id: 'm', kind: 'watch' } })
+  const { shell: its, watch } = doingOf(from(watches, { is: 'over', id: 'm', how: 'completed' }))
+  expect([its, watch, waits(watches)]).toEqual(['running', 'completed', ['forgets every command', 'forgets every watch']])
+  expect(doingOf(from(watches, 'startsOver')).watch).toBe('running')
+  const note = { is: 'asked', by: 'note', over: [], isOngoing: true, isMeanwhile: false } as const
+  expect([doingOf(from(two, note)).news, doingOf(from(watches, note, note)).news, doingOf(from(watches, { ...note, isMeanwhile: true })).news]).toEqual([undefined, 2, undefined])
+})
+
+test('a shield is there from a refusal on, or while you are asked how to go on, and until something new happens', () => {
+  const refused = after(...BUSY, writes('code'), ends('refusal'))
+  expect([actOf(refused), refused.isAtDesk, actOf(after(asked(), begins(), ends('refusal'))), actOf(after(...BUSY, ends('aborted')))]).toEqual(['shielded', true, 'shielded', 'idle'])
+  // His agents have nothing to do with it, nor has anything that runs beside him.
+  const withAgent = from(after(...BUSY, began('a')), ends('refusal'))
+  expect([actOf(withAgent), actOf(from(withAgent, ended('a'))), actOf(from(refused, command('b'), { is: 'over', id: 'b', how: 'completed' }))]).toEqual(['shielded', 'shielded', 'shielded'])
+  // However long he has sat there, he goes on at the same computer.
+  const next = from(refused, { is: 'endedAt', at: 0 }, asked(), 'comesUp')
+  expect([actOf(next), actOf(from(next, begins(9e9))), from(next, begins(9e9)).computer]).toEqual(['shielded', 'think', refused.computer])
+  expect([actOf(from(refused, 'startsOver')), actOf(from(refused, { is: 'compacts', id: 1 }, { is: 'compacted', id: 1, isDone: true }))]).toEqual(['idle', 'idle'])
+  // A request that is stopped is no more than a hint, as Claude Code may go on by itself. It counts until something has got through.
+  const flagged = from(after(...BUSY), 'flagged', 'answered')
+  expect([actOf(flagged), actOf(from(flagged, 'waitsForYou')), actOf(from(flagged, 'asks', 'maybeThrough'))]).toEqual(['ponder', 'ponder', 'ponder'])
+  const isAsked = from(flagged, 'asks', 'waitsForYou')
+  expect([actOf(isAsked), actOf(from(isAsked, 'answered', 'asks')), actOf(from(isAsked, 'answered', ends('aborted'))), actOf(from(isAsked, 'through', 'thinks'))]).toEqual(['shielded', 'think', 'shielded', 'think'])
+  expect([actOf(from(flagged, 'asks', 'through', 'waitsForYou')), actOf(from(flagged, ends(), asked(), begins(), 'asks', 'waitsForYou')), actOf(after(...BUSY, 'waitsForYou'))]).toEqual(['ponder', 'ponder', 'ponder'])
 })
 
 test('loaded afresh he picks up where he was', () => {
-  const was = after(...BUSY, writes('code'), { is: 'letter', way: 'in' }, began('a'), ends('refusal'))
+  const was = after(...BUSY, writes('code'), { is: 'letter', way: 'in' }, began('a'), ends('aborted'))
   const now = after({ is: 'reloaded', last: doingOf(was) })
-  expect(doingOf(now)).toEqual({ act: 'idle', task: 'code', computer: was.computer, helpers: [], born: 1, mail: [{ id: 1, way: 'in' }], refusals: 1, copy: 1 })
+  expect(doingOf(now)).toEqual({ act: 'idle', task: 'code', computer: was.computer, helpers: [], born: 1, mail: [{ id: 1, way: 'in' }], copy: 1 })
+  // With a shield on his screen that is still there.
+  const refused = after({ is: 'reloaded', last: doingOf(from(was, asked(), begins(), ends('refusal'))) })
+  expect([doingOf(refused).act, refused.isAtDesk]).toEqual(['shielded', true])
   // And he goes on counting from there, or one of them would be taken for the last.
-  const { mail, refusals } = doingOf(from(now, ...BUSY, { is: 'letter', way: 'in' }, ends('refusal')))
-  expect([mail?.map(({ id }) => id), refusals]).toEqual([[1, 2], 2])
+  expect(doingOf(from(now, ...BUSY, { is: 'letter', way: 'in' }, ends())).mail?.map(({ id }) => id)).toEqual([1, 2])
+})
+
+test('there is a note while anything waits for its time, through `/clear` and a reload, until the last of it has gone off', () => {
+  const says = (mind: Mind): [boolean, number | undefined] => [doingOf(mind).note === true, doingOf(mind).calls]
+  const both = after(...BUSY, { is: 'planned', once: 1, often: 1 }, ends())
+  expect(says(both)).toEqual([true, undefined])
+  expect(hear(both, { is: 'planned', once: 1, often: 1 }, GIVEN)).toBe(both)
+  // Which of them it was isn't said. One that comes again stays.
+  expect(says(from(both, asked('schedule'), asked('schedule')))).toEqual([true, 2])
+  const once = from(both, { is: 'planned', once: 2, often: 0 })
+  expect([asked('schedule'), asked('schedule', { isMeanwhile: true })].map(goesOff => says(from(once, goesOff)))).toEqual([[true, 1], [true, 1]])
+  expect(says(from(once, asked('schedule'), asked('schedule')))).toEqual([false, 2])
+  expect(says(from(once, asked('schedule'), asked('schedule'), asked('schedule')))).toEqual([false, 2])
+  expect(says(from(once, asked('person'), asked('note')))).toEqual([true, undefined])
+  expect(says(from(once, 'startsOver'))).toEqual([true, undefined])
+  expect(says(after({ is: 'reloaded', last: doingOf(from(once, asked('schedule'))) }))).toEqual([true, 1])
+})
+
+test('a message from the person’s phone is one like any other, but for being counted if nothing else goes on', () => {
+  const [here, there] = [after(asked(), 'comesUp', begins()), after(asked('phone'), 'comesUp', begins())]
+  expect([doingOf(there), doingOf(there).pings]).toEqual([{ ...doingOf(here), pings: 1 }, 1])
+  expect(doingOf(from(there, asked('phone', { isMeanwhile: true }))).pings).toBe(1)
 })
 
 const generator = (seed: number) => () => {
@@ -228,19 +305,19 @@ const anything = (random: () => number, mind: Mind, at: number): News => {
   const all = (): Listed[] => ['a', 'b', 'c', 'd', 'e', 'f'].filter(() => random() < 0.7).map(id => isAt(id, random() < 0.5 ? one(['a', 'b', 'c', 'd']) : undefined, one(['working', 'working', 'notYet', 'done', 'failed', 'stopped'])))
   const act = one<Act>(['command', 'reply', 'code', 'read', 'web', 'team'])
   const kinds: (() => News)[] = [
-    () => asked(one(['person', 'session', 'agent', 'schedule', 'note']), { over: random() < 0.5 ? [id] : [], isOngoing: random() < 0.3, isMeanwhile: mind.isInTurn }),
+    () => asked(one(['person', 'phone', 'session', 'agent', 'schedule', 'note']), { over: random() < 0.5 ? [id] : [], isOngoing: random() < 0.3, isMeanwhile: mind.isInTurn }),
     () => begins(random() < 0.8 ? at : undefined),
     () => ({ is: 'comesUp' }),
     () => ends(one(['answer', 'answer', 'refusal', 'error', 'aborted'])),
     () => ({ is: 'endedAt', at }),
-    () => ({ is: one(['toldNo', 'asks', 'asks', 'answered', 'thinks', 'triesAgain', 'triesAgain', 'stuck', 'maybeThrough', 'through', 'through', 'startsAgents', 'sends']) }),
+    () => ({ is: one(['toldNo', 'asks', 'asks', 'flagged', 'waitsForYou', 'answered', 'thinks', 'triesAgain', 'triesAgain', 'stuck', 'maybeThrough', 'through', 'through', 'startsAgents', 'sends']) }),
     () => (random() < 0.1 ? { is: 'startsOver' } : { is: 'thinks' }),
     () => writes(act, random() < 0.2 ? id : undefined),
     () => tool(id, act),
     () => over(id),
     () => ({ is: 'compacts', id: 1 + Math.floor(random() * 3) }),
     () => ({ is: 'compacted', id: 1 + Math.floor(random() * 3), isDone: random() < 0.5 }),
-    () => ({ is: 'failed', why: one(['noAnswer', 'noUsage', 'other']) }),
+    () => ({ is: 'failed', why: one(['noAnswer', 'noUsage', 'noEntry', 'other']) }),
     () => (random() < 0.4 ? spent : { is: 'usage', spent: undefined }),
     () => began(id),
     () => began(id),
@@ -251,10 +328,15 @@ const anything = (random: () => number, mind: Mind, at: number): News => {
     () => ({ is: 'letter', way: one(['in', 'out']) }),
     () => command(id),
     () => ({ is: 'theirs', id }),
-    () => ({ is: 'listed', all: random() < 0.5 ? [] : [{ id, kind: 'command' }] }),
+    () => ({ is: 'leftRunning', one: { id, kind: 'watch' } }),
+    () => ({ is: 'listed', all: random() < 0.5 ? [] : [{ id, kind: one(['command', 'watch']) }] }),
     () => ({ is: 'over', id, how: one(['completed', 'failed', 'stopped']) }),
     () => ({ is: 'started', ids: [id] }),
     () => ({ is: 'word', word: one(['Juggling', 'Thinking', '']) }),
+    () => ({ is: 'planned', once: Math.floor(random() * 3), often: Math.floor(random() * 2) }),
+    () => ({ is: 'fills', full: random() * 1.2 }),
+    () => ({ is: one(['page', 'mishap']) }),
+    () => ({ is: 'planMode', isPlanning: random() < 0.5 }),
   ]
   // What he waits for comes as well, sooner or later.
   const due = waitsOf(mind).flatMap(some => Object.values(some))
@@ -265,7 +347,9 @@ const anything = (random: () => number, mind: Mind, at: number): News => {
 test('whatever happens, in any order, this always holds', () => {
   for (let seed = 1; seed <= 150; seed++) {
     const random = generator(seed)
-    const given: Given = { chosen: seed % 3 === 0 ? { 'computer/*': false } : {}, random }
+    // Now and then he only celebrates long answers, and then he counts how long each takes.
+    const dials = seed % 4 === 0 ? { cheer: 60, silly: 1, pause: 5 } : {}
+    const given: Given = { chosen: seed % 3 === 0 ? { 'computer/*': false } : {}, dials, random }
     let mind = AT_FIRST
     let at = 1_000_000
     const lately: string[] = []
@@ -292,8 +376,10 @@ test('whatever happens, in any order, this always holds', () => {
       holds(doing.act !== 'ponder' || !now.isAtDesk, 'he thinks on his feet at his desk')
       holds(!['ponder', 'think'].includes(doing.act) || now.isInTurn, 'he thinks about nothing')
       holds(doing.act !== 'stuck' || now.line.isStuck, 'he is stuck with nothing')
+      holds(doing.act !== 'shielded' || (now.line.shield === 'down' && now.isAtDesk), 'there is a shield for no reason, or he is not at his desk')
+      holds(doing.isQuick !== true || (doing.act === 'done' && 'cheer' in dials), 'he makes light of an answer for no reason')
       holds((doing.mail ?? []).every(({ id }, i, all) => i === 0 || id === (all[i - 1]?.id ?? 0) + 1) && (doing.mail?.length ?? 0) <= 8, 'a message is lost')
-      holds(waits(now).length <= 2 + now.team.lingering.length + 1 + now.aside.running.length, 'he waits for something that is over')
+      holds(waits(now).length <= 2 + now.team.lingering.length + 1 + now.aside.running.length + Number('cheer' in dials), 'he waits for something that is over')
       mind = now
     }
     // Everything ends, and what he waits for comes.
@@ -301,6 +387,6 @@ test('whatever happens, in any order, this always holds', () => {
     mind = [ends(), ...ids.map(id => ended(id)), { is: 'forgotten', kind: 'command' } as const, ...mind.compactions.map(id => ({ is: 'compacted', id }) as const)].reduce((now, news) => hear(now, news, given), mind)
     for (let i = 0; i < 20 && waits(mind).length > 0; i++) mind = waitsOf(mind).flatMap(some => Object.values(some)).reduce((now, { then }) => hear(now, then, given), mind)
     holds(waits(mind).length === 0, 'he still waits for something')
-    holds(['idle', 'done', 'pause', 'lost', 'spent'].includes(actOf(mind)), `he goes on with ${actOf(mind)}`)
+    holds(['idle', 'done', 'pause', 'lost', 'shielded', 'spent'].includes(actOf(mind)), `he goes on with ${actOf(mind)}`)
   }
 })

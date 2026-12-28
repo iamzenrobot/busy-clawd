@@ -5,6 +5,7 @@ import type { FoundElement, Mounted } from 'claude-code/testing'
 import type { Everyone, Look } from '../types'
 import { CREWS } from './crews'
 import { test } from './patient'
+import { packOfTeam, packOfThing } from './packs'
 import { RACKS } from './window'
 
 const window = <S extends 'desktop' | 'terminal' | 'vscode' | 'mobile'>(surface: S, bodyColumns = 67, placement: 'dock' | 'widget' = 'dock') =>
@@ -41,11 +42,15 @@ const NOBODY: Everyone = { him: {}, minis: [{}, {}, {}, {}, {}] }
 const TABS = ['favourites', 'crews', 'sets', 'hat', 'clothes', 'accessory'] as const
 const SLOTS = ['hat', 'clothes', 'accessory'] as const
 const PEOPLE = [0, 1, 2, 3, 4, 5]
+/** The tick over them, and the six of them, each of which is a picture as well. */
+const ABOVE = 1 + PEOPLE.length
 const crews = Object.entries(CREWS)
 const [first, second] = [crews[0], crews[1]]
 if (first === undefined || second === undefined) throw new Error('two crews are needed')
 const crew = ([, { him, minis }]: (typeof crews)[number]): Everyone => ({ him, minis })
 const lookOf = ({ him, minis }: Everyone, who: number): Look => (who === 0 ? him : (minis[who - 1] ?? {}))
+/** What there is in one of his packs. */
+const thingsOf = (slot: (typeof SLOTS)[number], pack: string): string[] => Object.keys(RACKS[slot]).filter(id => packOfThing(slot, id) === pack)
 const same = (look: Look): string => SLOTS.map(slot => look[slot] ?? '').join('.')
 
 type Ui = Pick<Mounted<'desktop', 'Pane'>, 'find' | 'findAll' | 'press'>
@@ -92,21 +97,21 @@ test('it opens when he asks for it, and never by itself', async ($, on) => {
 test('everything there is has one card with its name and its own picture, for him and for a mini', async ($, on) => {
   engine(on)
   const ui = await $.ui.mount(window('desktop'))
-  for (const who of ['who-0', 'who-4']) {
+  for (const [who, pack] of [['who-0', 'basic'], ['who-4', 'basic'], ['who-0', 'extra'], ['who-4', 'extra']] as const) {
     await go(ui, who)
     for (const slot of SLOTS) {
-      await go(ui, `tab-${slot}`)
+      await go(ui, `tab-${slot}`, `pack-${pack}`)
       const cards = await buttons(ui, slot)
-      expect(cards.map(({ key }) => key)).toEqual(Object.keys(RACKS[slot]).map(id => `${slot}-${id}`))
-      expect(cards.map(labelOf)).toEqual(Object.values(RACKS[slot]).map(({ name }) => name))
-      const pictures = (await ui.findAll({ type: 'Svg' })).slice(PEOPLE.length).map(({ props }) => String(props.source))
+      expect(cards.map(({ key }) => key)).toEqual(thingsOf(slot, pack).map(id => `${slot}-${id}`))
+      expect(cards.map(labelOf)).toEqual(thingsOf(slot, pack).map(id => RACKS[slot][id]?.name ?? ''))
+      const pictures = (await ui.findAll({ type: 'Svg' })).slice(ABOVE).map(({ props }) => String(props.source))
       expect(pictures).toHaveLength(cards.length)
       expect(new Set(pictures).size).toBe(cards.length)
       for (const picture of pictures) expect(picture).toMatch(/^<svg [^<>]*>(<g [^<>]*>)?(<path fill="#[0-9a-f]{6}" d="(M-?\d+ -?\d+h\d+v\d+h-\d+z)+"\/>)+(<\/g>)?<\/svg>$/)
     }
   }
   await go(ui, 'tab-crews')
-  expect((await buttons(ui, 'crew')).map(labelOf)).toEqual(crews.map(([, { name }]) => name))
+  expect((await buttons(ui, 'crew')).map(labelOf)).toEqual(crews.filter(([id]) => packOfTeam(id) === 'extra').map(([, { name }]) => name))
   await ui.unmount()
 })
 
@@ -114,7 +119,7 @@ test('a card puts a thing on, another in its place, and the same again takes it 
   engine(on)
   const ui = await $.ui.mount(window('desktop'))
   for (const slot of SLOTS) {
-    const [one, other] = Object.keys(RACKS[slot])
+    const [one, other] = thingsOf(slot, 'basic')
     await go(ui, `tab-${slot}`)
     expect(await marked(ui)).toEqual([])
     await go(ui, `${slot}-${one}`)
@@ -127,7 +132,7 @@ test('a card puts a thing on, another in its place, and the same again takes it 
     expect(await worn(ui)).toEqual(sayAll(NOBODY))
   }
   // One thing in each slot, all at once.
-  const look: Look = Object.fromEntries(SLOTS.map(slot => [slot, Object.keys(RACKS[slot])[3]]))
+  const look: Look = Object.fromEntries(SLOTS.map(slot => [slot, thingsOf(slot, 'basic')[3]]))
   for (const slot of SLOTS) await go(ui, `tab-${slot}`, `${slot}-${look[slot]}`)
   expect(await worn(ui)).toEqual(sayAll({ ...NOBODY, him: look }))
   await ui.unmount()
@@ -136,7 +141,7 @@ test('a card puts a thing on, another in its place, and the same again takes it 
 test('only the one who is selected is dressed and undressed, and is marked', async ($, on) => {
   engine(on)
   const ui = await $.ui.mount(window('desktop'))
-  const [hat = ''] = Object.keys(RACKS.hat)
+  const [hat = ''] = thingsOf('hat', 'basic')
   await go(ui, 'tab-hat')
   for (const who of PEOPLE) {
     await go(ui, `who-${who}`)
@@ -155,7 +160,7 @@ test('only the one who is selected is dressed and undressed, and is marked', asy
   await ui.unmount()
 })
 
-test('a crew is for everyone, for him or for the minis, and is marked once all six match it', async ($, on) => {
+test('a crew is for everyone, and is marked once all six match it', async ($, on) => {
   engine(on)
   const ui = await $.ui.mount(window('desktop'))
   const [a, b] = [crew(first), crew(second)]
@@ -165,24 +170,163 @@ test('a crew is for everyone, for him or for the minis, and is marked once all s
   // The same again changes nothing.
   await go(ui, `crew-${first[0]}`)
   expect(await worn(ui)).toEqual(sayAll(a))
-  await go(ui, 'for-him', `crew-${second[0]}`)
-  expect(await worn(ui)).toEqual(sayAll({ him: b.him, minis: a.minis }))
-  expect(await marked(ui)).toEqual([])
-  await go(ui, 'for-minis', `crew-${second[0]}`)
+  await go(ui, `crew-${second[0]}`)
   expect(await worn(ui)).toEqual(sayAll(b))
   expect(await marked(ui)).toEqual([`crew-${second[0]}`])
-  await go(ui, 'for-everyone', `crew-${first[0]}`)
-  expect(await worn(ui)).toEqual(sayAll(a))
+  // Only he is changed, and then they are that crew no more.
+  await go(ui, 'tab-sets', 'who-0', `set-${first[0]}-0`, 'tab-crews')
+  expect(await worn(ui)).toEqual(sayAll({ him: a.him, minis: b.minis }))
+  expect(await marked(ui)).toEqual([])
   await ui.unmount()
+})
+
+test('where there are whole looks all six are selected, and a click on one of them goes on to what there is for that one', async ($, on) => {
+  engine(on)
+  const ui = await $.ui.mount(window('desktop'))
+  const selected = async (): Promise<number[]> => (await buttons(ui, 'who')).flatMap((one, who) => (labelOf(one).endsWith(', being dressed') ? [who] : []))
+  /** The bars under them, as wide as they are. */
+  const bars = async (): Promise<number> => (await ui.findAll({ type: 'Box' })).filter(({ props }) => props.height === 0.1 && props.marginTop === 0.8 && props.backgroundColor === 'claude').length
+  const says = async (text: string): Promise<boolean> => JSON.stringify(await ui.findAll({ type: 'Text' })).includes(text)
+  await go(ui, `crew-${first[0]}`)
+  for (const tab of ['favourites', 'schedule', 'crews']) {
+    await go(ui, `tab-${tab}`)
+    expect([tab, await selected(), await bars()]).toEqual([tab, PEOPLE, 6])
+    expect([await says('Everyone'), await says(`  ${first[1].name}`)]).toEqual([true, true])
+    // All of them can be undressed there, and nobody alone.
+    expect([await ui.find({ key: 'undress' }), (await ui.find({ key: 'undress-all' }))?.key]).toEqual([undefined, 'undress-all'])
+  }
+  for (const gone of ['for-everyone', 'for-him', 'for-minis']) expect(await ui.find({ key: gone })).toBeUndefined()
+  await go(ui, 'who-3')
+  expect([await selected(), await bars(), (await buttons(ui, 'set')).length > 5]).toEqual([[3], 1, true])
+  // From there on it is that one, on every tab for one of them.
+  for (const tab of ['hat', 'clothes', 'accessory', 'sets']) {
+    await go(ui, `tab-${tab}`)
+    expect([tab, await selected()]).toEqual([tab, [3]])
+  }
+  const hat = thingsOf('hat', 'basic').find(id => id !== lookOf(crew(first), 3).hat) ?? ''
+  await go(ui, 'tab-hat', `hat-${hat}`, 'tab-crews')
+  expect([await selected(), await says('  a mix')]).toEqual([PEOPLE, true])
+  await go(ui, 'undress-all')
+  expect(await says('  nothing on')).toBe(true)
+  await ui.unmount()
+})
+
+test('what he comes with is in two packs: the basic teams with all they wear, and everything else', async ($, on) => {
+  engine(on)
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = (await $.ui.mount(window(surface))) as Ui & { unmount: () => Promise<void> }
+    const keysOf = async (kind: string): Promise<string[]> => (await buttons(ui, kind)).map(({ key = '' }) => key.slice(kind.length + 1))
+    const names = async (kind: string): Promise<string[]> => (await buttons(ui, kind)).map(one => labelOf(one).replace(/, showing$| \(on\)$/, ''))
+    await go(ui, 'tab-crews', 'pack-basic')
+    expect(await names('pack')).toEqual(['Basic', 'Extra'])
+    expect(await names('crew')).toEqual(['Gentleclawds', 'Clawd the Builder', 'Serious Business', 'Dr Clawd', 'Let Him Cook', 'Shiver Me Tokens', 'God Save the Clawd'])
+    const teams = await keysOf('crew')
+    await go(ui, 'pack-extra')
+    expect([...teams, ...(await keysOf('crew'))].sort()).toEqual(Object.keys(CREWS).sort())
+    for (const slot of SLOTS) {
+      await go(ui, `tab-${slot}`, 'pack-basic')
+      const basic = await keysOf(slot)
+      await go(ui, 'pack-extra')
+      const extra = await keysOf(slot)
+      // Each hangs in one of the two, and nobody in a basic team wears anything from the other one.
+      expect([slot, [...basic, ...extra].sort()]).toEqual([slot, Object.keys(RACKS[slot]).sort()])
+      expect(basic.length > 5 && extra.length > 5).toBe(true)
+      expect(new Set(teams.flatMap(id => PEOPLE.flatMap(who => lookOf(crew([id, CREWS[id] ?? first[1]]), who)[slot] ?? [])))).toEqual(new Set(basic))
+    }
+    for (const tab of ['favourites', 'schedule']) {
+      await go(ui, `tab-${tab}`)
+      expect(await names('pack')).toEqual([])
+    }
+    await go(ui, 'tab-crews', 'pack-basic')
+    await ui.unmount()
+  }
+})
+
+test('one field finds costumes from every pack, animations and settings, and what was found does what it does elsewhere', async ($, on) => {
+  engine(on)
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = (await $.ui.mount(window(surface))) as Mounted<'desktop', 'Pane'>
+    const names = async (kind: string): Promise<string[]> => (await buttons(ui, kind)).map(one => labelOf(one).replace(/, (showing|on now)$| \(on\)$/, ''))
+    const says = async (text: string): Promise<boolean> => JSON.stringify([await ui.findAll({ type: 'Text' }), await ui.findAll({ type: 'Button' })]).includes(text)
+    const field = async (): Promise<string> => (await ui.find({ type: 'Input' }))?.key ?? 'none'
+    const type = async (text: string): Promise<void> => void (await ui.input({ key: await field(), text }))
+    // It is on every side, in the same place, and never says what is in it: what is typed since would be gone.
+    for (const side of ['animations', 'settings', 'cosmetics']) {
+      await go(ui, `side-${side}`)
+      const all = await ui.findAll({ type: 'Input' })
+      expect([side, all.length, all[0]?.props.value]).toEqual([side, 1, undefined])
+    }
+    await go(ui, 'tab-crews', 'pack-basic', `crew-${first[0]}`)
+    await type('wizard')
+    expect([await names('crew'), (await names('hat')).includes('Wizard’s hat')]).toEqual([['Wizard school'], true])
+    expect((await ui.findAll({ type: 'Input' })).map(({ props }) => props.value)).toEqual([undefined])
+    // No tab and no pack is showing, and none of the three sides.
+    expect([await names('pack'), (await buttons(ui, 'side')).some(one => /, showing$| \(on\)$/.test(labelOf(one)))]).toEqual([[], false])
+    // It dresses the one who is selected, and somebody else can be, without leaving.
+    await go(ui, 'who-2', 'hat-wizard')
+    expect([(await buttons(ui, 'hat')).filter(one => /on now|\(on\)/.test(labelOf(one))).map(({ key }) => key), await names('crew')]).toEqual([['hat-wizard'], ['Wizard school']])
+    await go(ui, 'crew-wizards')
+    expect(await says(surface === 'desktop' ? 'Wizard school, on now' : 'Wizard school (on)')).toBe(true)
+    // Words in any order, only their beginnings, and with or without marks.
+    for (const [typed, hat] of [['hat top', 'Top hat'], ['chefs h', 'Chef’s hat'], ['VIKING', 'Viking helmet'], ['crowns', 'Crown'], ['hats', 'Chef’s hat']] as const) {
+      await type(typed)
+      expect([typed, (await names('hat')).includes(hat)]).toEqual([typed, true])
+    }
+    // A team is found by what it is as well, whatever it is called.
+    for (const [typed, team] of [['pirates', 'Shiver Me Tokens'], ['kitchen', 'Let Him Cook'], ['gentlemen', 'Gentleclawds'], ['royal', 'God Save the Clawd'], ['tokens', 'Shiver Me Tokens'], ['builder', 'Clawd the Builder']] as const) {
+      await type(typed)
+      expect([typed, (await names('crew')).includes(team), (await names('set')).some(name => name.startsWith(team))]).toEqual([typed, true, true])
+    }
+    await type('hivis')
+    expect([await names('clothes'), await names('hat')]).toEqual([['Hi-vis vest'], []])
+    // An animation is ticked right there, and its heading goes to where it is.
+    await type('butterfly')
+    const ticks = await buttons(ui, 'tick')
+    expect([ticks.length > 0, await names('all')]).toEqual([true, []])
+    const [tick] = ticks
+    await go(ui, tick?.key ?? '')
+    expect(labelOf((await buttons(ui, 'tick'))[0] ?? { props: {} } as FoundElement)).not.toBe(labelOf(tick ?? { props: {} } as FoundElement))
+    await go(ui, tick?.key ?? '')
+    // Of all there is it shows so many, and says how many more there would be.
+    await type('animations')
+    expect([(await buttons(ui, 'tick')).length, await says('more')]).toEqual([24, true])
+    await type('movement')
+    expect([(await buttons(ui, 'movement')).length, await names('crew')]).toEqual([2, []])
+    await type('schedule')
+    const before = await field()
+    await go(ui, 'tab-schedule')
+    // Then it is a new field, so that nothing is left in it.
+    expect([await field() === before, await ui.find({ key: 'plan-add' }) !== undefined, await names('tab')].slice(0, 2)).toEqual([false, true])
+    await type('zzzz')
+    expect(await says('Nothing is called “zzzz”.')).toBe(true)
+    // Nothing but signs is nothing to look for.
+    await type(' ?! ')
+    expect([await says('Nothing is called'), (await names('tab')).length > 5]).toEqual([false, true])
+    if (surface === 'desktop') {
+      await go(ui, 'search-clear')
+      expect(await ui.find({ key: 'search-clear' })).toBeUndefined()
+    }
+    // Whatever is found, there is only so much of it, each with a key of its own.
+    for (const typed of ['sa', 'co', 'hat', 'an', 'wa', 'team', 'set', 'st', 'animation']) {
+      await type(typed)
+      const keys = (await ui.findAll({ type: 'Button' })).map(({ key }) => key)
+      expect([typed, keys.length - new Set(keys).size]).toEqual([typed, 0])
+      for (const kind of ['crew', 'set', 'hat', 'clothes', 'accessory', 'tick']) expect([typed, kind, (await buttons(ui, kind)).length <= 24]).toEqual([typed, kind, true])
+      expect([typed, JSON.stringify(await ui.drawn()).length < 600_000]).toEqual([typed, true])
+    }
+    await go(ui, 'side-cosmetics', 'tab-crews', 'pack-basic', 'undress-all')
+    await ui.unmount()
+  }
 })
 
 test('there is a set for every different look in the crews, each once, and it dresses the one who is selected', async ($, on) => {
   engine(on)
   const ui = await $.ui.mount(window('desktop'))
   await go(ui, 'tab-sets')
-  for (const who of [0, 2]) {
-    await go(ui, `who-${who}`)
-    const looks = new Set(crews.flatMap(([, { him, minis }]) => (who === 0 ? [him] : minis)).map(same))
+  for (const [who, pack] of [[0, 'basic'], [0, 'extra'], [2, 'basic'], [2, 'extra']] as const) {
+    await go(ui, `who-${who}`, `pack-${pack}`)
+    const its = crews.filter(([id]) => packOfTeam(id) === pack)
+    const looks = new Set(its.flatMap(([, { him, minis }]) => (who === 0 ? [him] : minis)).map(same))
     const sets = await buttons(ui, 'set')
     expect(sets).toHaveLength(looks.size)
     expect(new Set(sets.map(labelOf)).size).toBe(sets.length)
@@ -195,7 +339,7 @@ test('there is a set for every different look in the crews, each once, and it dr
       expect(now.filter((_, one) => one !== who)).toEqual(before.filter((_, one) => one !== who))
       seen.add(now[who] ?? '')
     }
-    expect(seen).toEqual(new Set(crews.flatMap(([, { him, minis }]) => (who === 0 ? [him] : minis)).map(saysOf)))
+    expect(seen).toEqual(new Set(its.flatMap(([, { him, minis }]) => (who === 0 ? [him] : minis)).map(saysOf)))
   }
   await ui.unmount()
 })
@@ -206,9 +350,8 @@ test('a look is saved with the star and taken out with it, and dresses them agai
   await go(ui, 'tab-favourites')
   expect(await buttons(ui, 'saved')).toEqual([])
   expect(await ui.find({ type: 'Text', text: 'Save this look' })).toBeDefined()
-  expect(await ui.find({ key: 'for-him' })).toBeUndefined()
 
-  const [hat = ''] = Object.keys(RACKS.hat)
+  const [hat = ''] = thingsOf('hat', 'basic')
   const a = crew(first)
   const mixed: Everyone = { him: { ...a.him, hat }, minis: a.minis }
   const onlyMini: Everyone = { ...NOBODY, minis: [{}, { hat }, {}, {}, {}] }
@@ -231,7 +374,7 @@ test('a look is saved with the star and taken out with it, and dresses them agai
   expect(await marked(ui)).toEqual([cards[2]?.key])
   await go(ui, cards[0]?.key ?? '')
   expect(await worn(ui)).toEqual(sayAll(onlyMini))
-  await go(ui, cards[2]?.key ?? '', 'for-him', cards[1]?.key ?? '')
+  await go(ui, cards[2]?.key ?? '', cards[1]?.key ?? '')
   expect(await worn(ui)).toEqual(sayAll(mixed))
   expect(await starOf(ui)).toBe('★ Remove from favourites')
   await go(ui, 'star')
@@ -263,7 +406,7 @@ test('something that is no longer there is left out, whatever it was called', as
   on('state.get', (_, e, next) => (['worn', 'outfit'].includes(e.key) ? { value: { value: old, version: 1 } } : e.key === 'favourites' ? { value: { value: [old], version: 1 } } : next(e)))
   const ui = await $.ui.mount(window('desktop'))
   expect(await worn(ui)).toEqual(sayAll(NOBODY))
-  expect(await ui.findAll({ type: 'Svg' })).toHaveLength(PEOPLE.length + crews.length)
+  expect(await ui.findAll({ type: 'Svg' })).toHaveLength(ABOVE + crews.filter(([id]) => packOfTeam(id) === 'basic').length)
   await ui.unmount()
 })
 
@@ -302,7 +445,7 @@ test('whatever has an edge says how much room there is inside it on every side, 
         expect([columns, what, typeof across, typeof down]).toEqual([columns, what, 'number', 'number'])
       }
     }
-    await go(ui, 'side-outfits')
+    await go(ui, 'side-cosmetics')
     for (const tab of TABS) {
       await go(ui, `tab-${tab}`)
       await edges(tab)
@@ -318,6 +461,8 @@ test('whatever has an edge says how much room there is inside it on every side, 
     for (const { key = '' } of await buttons(ui, 'plan-remove')) await go(ui, key)
     await go(ui, 'side-animations', 'kind-idle', 'kind-message')
     await edges('animations')
+    await go(ui, 'side-settings')
+    expect((await ui.findAll({ type: 'Box' })).filter(({ props }) => props.borderStyle !== undefined && props.borderColor === 'claude')).toHaveLength(1)
     await ui.unmount()
   }
 })
@@ -361,4 +506,27 @@ test('a Claude Code whose buttons can not hold pictures gets the lists, and they
     expect(await labels()).toEqual(off)
     await ui.unmount()
   }
+})
+
+test('it always opens at Basic, whatever they have on and wherever it was left, and with nothing looked for', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const him = await $.ui.mount({ plugin: 'busy-clawd', component: 'BesidePrompt', requestId: 'site:beside-prompt', props: { maxColumns: 12, floatRows: 14, floatColumns: 150, isWorking: false, view: {} }, surface: 'desktop' })
+  const ui = await $.ui.mount(window('desktop'))
+  const showing = async (): Promise<string[]> => (await buttons(ui, 'pack')).filter(one => labelOf(one).endsWith(', showing')).map(labelOf)
+  await go(ui, 'pack-extra', 'crew-bees', 'pack-basic', 'tab-hat')
+  await ui.input({ key: (await ui.find({ type: 'Input' }))?.key ?? '', text: 'crown' })
+  expect(await buttons(ui, 'pack')).toEqual([])
+  await him.post({ wardrobe: true })
+  expect([await showing(), (await ui.find({ type: 'Input' }))?.key]).toEqual([['Basic, showing'], 'search-1'])
+  await go(ui, 'pack-extra')
+  expect(await showing()).toEqual(['Extra, showing'])
+  // Going to another side and back is not opening it.
+  await go(ui, 'side-settings', 'side-cosmetics')
+  expect(await showing()).toEqual(['Extra, showing'])
+  await him.post({ wardrobe: true })
+  expect(await showing()).toEqual(['Basic, showing'])
+  await go(ui, 'undress-all')
+  await him.unmount()
+  await ui.unmount()
 })

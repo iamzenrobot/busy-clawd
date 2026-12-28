@@ -8,9 +8,12 @@ import type { Waits } from './clock'
  */
 
 /** What there is of that. Another kind has its line here, in `SURE_FOR`, and where Claude Code's list is read. */
-export type JobKind = 'command'
-/** For how long he is sure that one still runs, after he last heard so, in milliseconds. */
-const SURE_FOR: Readonly<Record<JobKind, number>> = { command: 2 * 60 * 60_000 }
+export type JobKind = 'command' | 'watch'
+/**
+ * For how long he is sure that one still runs, after he last heard so, in milliseconds. A watch may have no news for hours. Most
+ * may only go on for so long, and then he goes by that.
+ */
+const SURE_FOR: Readonly<Record<JobKind, number>> = { command: 2 * 60 * 60_000, watch: 24 * 60 * 60_000 }
 /** How long the note about one that is no longer listed may take, in milliseconds. */
 const NOTED = 10_000
 
@@ -30,6 +33,7 @@ export const NOTHING_ASIDE: Aside = { running: [], ended: {}, theirs: [], waits:
 
 const forgetting = (kind: JobKind): string => `forgets every ${kind}`
 const noteAbout = (id: string): string => `a note about ${id}`
+const timeOf = (id: string): string => `the time of ${id}`
 const ofKind = ({ running }: Aside, kind: JobKind): readonly Running[] => running.filter(one => one.kind === kind)
 /** All of a kind as one: still going, or how the last of them went. Nothing, if there never was any. */
 export const stateOf = (aside: Aside, kind: JobKind): Shell | undefined => (ofKind(aside, kind).length > 0 ? 'running' : aside.ended[kind])
@@ -42,11 +46,20 @@ export const goesOn = (aside: Aside, known: readonly Running[]): Aside => {
 
   return { ...aside, running, waits: { ...aside.waits, ...Object.fromEntries(kinds.map(kind => [forgetting(kind), { ms: SURE_FOR[kind], then: { is: 'forgotten', kind } }])) } }
 }
+/**
+ * One was left running just now, and may only go on for so long, in milliseconds, if that is known. Nobody tells him of one that is
+ * stopped by hand, so that is when he takes it to be over at the latest.
+ */
+export const startsOne = (aside: Aside, one: Running, lasts?: number): Aside => {
+  const now = goesOn(aside, [one])
+
+  return lasts === undefined ? now : { ...now, waits: { ...now.waits, [timeOf(one.id)]: { ms: lasts + NOTED, then: { is: 'over', id: one.id, how: 'stopped' } } } }
+}
 /** One of them is over. Only the last one shows how it went. */
 export const endsOne = (aside: Aside, id: string, how: How): Aside => {
   const one = aside.running.find(other => other.id === id)
   if (one === undefined) return aside
-  const left = { ...aside, running: aside.running.filter(other => other !== one), waits: without(aside.waits, noteAbout(id)) }
+  const left = { ...aside, running: aside.running.filter(other => other !== one), waits: without(aside.waits, noteAbout(id), timeOf(id)) }
   if (ofKind(left, one.kind).length > 0) return left
 
   return { ...left, ended: { ...aside.ended, [one.kind]: how }, waits: without(left.waits, forgetting(one.kind)) }

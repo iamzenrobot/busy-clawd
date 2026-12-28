@@ -1,3 +1,4 @@
+import { BESIDE_HIM, FALLS, lettingGo } from './held'
 import { BLUE, body, CLAY, dressed, ease, edge, eyes, GOLD, GRAY, GREEN, HAND, hand, INK, legs, LINE, paint, PALE, PAPER, pick, put, r, RED, stub, times, within } from './pixels'
 import type { Look } from './pixels'
 import type { Kind, Turn } from './repertoire'
@@ -155,15 +156,15 @@ const twinkle = (x: number, y: number, isBig: boolean): void => {
   r(x, y - 2, 1, 2, GOLD)
   r(x, y + 1, 1, 2, GOLD)
 }
-/** Black, but light enough to show on black. */
-const FELT = '#4a4a52'
+/** Black, but light enough to show on black, or his hat comes apart where its band is. */
+const [FELT, BAND] = ['#4a4a52', '#34343c']
 /** A fedora on a head whose top left is there, pinched at the front, its brim a little over his forehead. */
 const fedora = (x: number, y: number): void => {
   r(x + 5, y - 7, 6, 1, FELT)
   r(x + 13, y - 7, 6, 1, FELT)
   r(x + 4, y - 6, 16, 5, FELT)
-  r(x + 11, y - 6, 2, 1, INK)
-  r(x + 4, y - 3, 16, 2, INK)
+  r(x + 11, y - 6, 2, 1, BAND)
+  r(x + 4, y - 3, 16, 2, BAND)
   r(x - 2, y - 1, 28, 2, FELT)
   put(x - 2, y - 1, 6, 0.5, GRAY)
   put(x + 20, y - 1, 6, 0.5, GRAY)
@@ -277,7 +278,8 @@ const trip = (t: number, free: number): void => {
       if (u > 0 && u < 14 && paint.into > 0.5) note(41 + dx * paint.into + i * 2 + wave(u, 9), 29 - u * 0.7, u > 1.5 && u < 12.5 && paint.into === 1)
     })
   }
-  him({
+  const gone = Math.min((t - LANDS + 2) / FALLS, 1 - ease(t, GETS_UP + 2, GETS_UP + 7))
+  lettingGo(gone * paint.into, 10 + dx * paint.into, () => him({
     dx,
     ex,
     ey: isStumbling ? 2 : isIn(t, 69, 75) ? 3 : isIn(t, 81, 105) ? -1 : 0,
@@ -290,7 +292,7 @@ const trip = (t: number, free: number): void => {
     slid: [0, 0, 0, isStumbling ? -1 : 0],
     feet: isStumbling ? [0, 0, 3 - (Math.floor(t) % 2) * 2, 3] : walking(t, isIn(t, tripsFrom(free), TRIPS) || isIn(t, 81, 106)),
     flat: flatAt(t),
-  })
+  }))
   // Dust flies up on either side of him.
   if (isIn(t, LANDS, LANDS + 6) && paint.into === 1) {
     const u = (t - LANDS) / 6
@@ -359,7 +361,8 @@ export const IDLES: readonly Pastime[] = [
     lasts: 100,
     draw: t => {
       const y = 49 - 9 * during(t, 0, 98, 6)
-      him({ ey: isIn(t, 2, 96) ? 1 : 0, ex: isIn(t, 2, 96) ? Math.round(wave(t, 26) * 2) : 0 })
+      // That takes both his hands.
+      lettingGo(during(t, 0, 98, 6) * paint.into, BESIDE_HIM, () => him({ ey: isIn(t, 2, 96) ? 1 : 0, ex: isIn(t, 2, 96) ? Math.round(wave(t, 26) * 2) : 0 }))
       thing(() => {
         r(15, y - 1, 18, 9, RED)
         r(16, y - 1, 7.6, 8, PAPER)

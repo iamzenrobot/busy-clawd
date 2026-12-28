@@ -5,14 +5,18 @@ import { chosenNow } from './choices'
 import { classicNow, visitNow } from './classic'
 import { wornNow } from './closet'
 import { companyNow } from './company'
+import { dialsNow } from './dialled'
+import { sizeOf } from './dials'
 import { arrives } from './entrance'
 import { nameOf, stageNow } from './falls'
+import { fullscreenNow } from './fullscreen'
 import { doingNow } from './head'
 import { seeWhatHeDoes } from './lookups'
 import { movementNow } from './movement'
+import { ownFor } from './own'
 import { LOWER, rowsFor } from './perch'
 import { HEIGHT, HELPER_WIDTH, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
-import { sideNow, spotOf } from './side'
+import { standNow, spotOf } from './stand'
 import { FROM_RIGHT, roomInClassic, roomInTerminal, styleHere, terminal } from './terminal'
 
 /**
@@ -22,11 +26,11 @@ import { FROM_RIGHT, roomInClassic, roomInTerminal, styleHere, terminal } from '
 
 /** Columns kept free at the message box's left end, where the app says `5 subagents working`. */
 const WORDS = 30
-/** How many helpers fit to his left without coming near those words. */
-const roomFor = (messageBox: number): number => {
-  const free = messageBox - WORDS - WIDTH / PER_COLUMN - 2
+/** How many helpers fit to his left without coming near those words, at the size that he and they are. */
+const roomFor = (messageBox: number, size: number): number => {
+  const free = messageBox - WORDS - (WIDTH * size) / PER_COLUMN - 2
 
-  return Math.max(0, Math.min(MOST_HELPERS, Math.floor(free / (HELPER_WIDTH / PER_COLUMN))))
+  return Math.max(0, Math.min(MOST_HELPERS, Math.floor(free / ((HELPER_WIDTH * size) / PER_COLUMN))))
 }
 
 /** Beside the message box, or nothing if there is no place for him there. */
@@ -37,30 +41,43 @@ export async function besidePrompt($: EngineInterface, e: RenderInput<'BesidePro
   if (now.isOff) return undefined
   const { Box, Client } = $.ui.resolve(e)
   const isTerminal = e.surface === 'terminal'
+  if (isTerminal && (await fullscreenNow($)) === 'off') {
+    // Nobody to see, but someone to notice if he is asked back in another session.
+    return (
+      <Box width={0} height={0}>
+        <Box position="absolute" anchor="above" right={FROM_RIGHT} bottom={0} width={1} height={1}>
+          <Client key="lookout" module="./lookout.tsx" width={1} height={1} props={{}} />
+        </Box>
+      </Box>
+    )
+  }
   const { floatColumns, floatRows, maxColumns } = e.props
+  const dials = await dialsNow($)
+  const size = sizeOf(dials)
   const messageBox = floatColumns - 2 * maxColumns - 3
-  const fits = isTerminal ? roomInTerminal(floatColumns) : roomFor(messageBox)
-  const rows = isTerminal ? rowsFor(floatRows) : HEIGHT / PER_ROW
+  const fits = isTerminal ? roomInTerminal(floatColumns) : roomFor(messageBox, size)
+  const rows = isTerminal ? rowsFor(floatRows) : (HEIGHT * size) / PER_ROW
   if (fits === undefined || rows === undefined) return undefined
   const { right, room } = spotOf(
-    await sideNow($),
+    await standNow($),
     isTerminal
       ? { columns: floatColumns, his: columnsFor(0), mini: HELPER_WIDTH / ACROSS, room: fits, least: FROM_RIGHT }
-      : { columns: messageBox, his: WIDTH / PER_COLUMN, mini: HELPER_WIDTH / PER_COLUMN, room: fits, least: FROM_RIGHT, words: WORDS },
+      : { columns: messageBox, his: (WIDTH * size) / PER_COLUMN, mini: (HELPER_WIDTH * size) / PER_COLUMN, room: fits, least: FROM_RIGHT, words: WORDS },
   )
   const doing = await doingNow($)
-  const [everyone, movement] = await Promise.all([wornNow($), movementNow($)])
+  const [worn, movement] = await Promise.all([wornNow($), movementNow($)])
   const most = await companyNow($)
   const chosen = await chosenNow($)
+  const dressed = await ownFor($, worn, chosen)
   const way = await arrives($, chosen)
   await seeWhatHeDoes($)
-  const columns = isTerminal ? columnsFor(room) : (WIDTH + room * HELPER_WIDTH) / PER_COLUMN
+  const columns = isTerminal ? columnsFor(room) : ((WIDTH + room * HELPER_WIDTH) * size) / PER_COLUMN
 
   // He stands on the message box's top edge at every window size, near its right end unless another place was picked.
   return (
     <Box width={0} height={0}>
       <Box position="absolute" anchor="above" right={right} bottom={isTerminal ? -LOWER : 0} width={columns} height={rows}>
-        <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={rows} props={{ ...doing, room, most, everyone, ...(movement === 'always' && { moves: true }), ...(Object.keys(chosen).length > 0 && { chosen }), ...(way !== undefined && { arrives: way }), ...(isTerminal && { rows, style: await styleHere($), ...(terminal.isPlain && { isPlain: true }) }) }} />
+        <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={rows} props={{ ...doing, room, most, ...dressed, ...(movement === 'always' && { moves: true }), ...(Object.keys(chosen).length > 0 && { chosen }), ...(Object.keys(dials).length > 0 && { dials }), ...(way !== undefined && { arrives: way }), ...(isTerminal && { rows, style: await styleHere($), ...(terminal.isPlain && { isPlain: true }) }) }} />
       </Box>
     </Box>
   )
@@ -82,13 +99,14 @@ export async function abovePrompt($: EngineInterface, e: RenderInput<'AbovePromp
   if (now.isOff || here === 'gone' || picked === 'off' || e.props.hasSurvey || fits === undefined || (await isReadOut($))) return undefined
   const { Box, Client } = $.ui.resolve(e)
   const doing = await doingNow($)
-  const [everyone, movement, most, chosen] = await Promise.all([wornNow($), movementNow($), companyNow($), chosenNow($)])
-  const { right, room } = spotOf(await sideNow($), { columns: e.props.bodyColumns, his: columnsFor(0), mini: HELPER_WIDTH / ACROSS, room: fits, least: 0 })
+  const [worn, movement, most, chosen, dials] = await Promise.all([wornNow($), movementNow($), companyNow($), chosenNow($), dialsNow($)])
+  const dressed = await ownFor($, worn, chosen)
+  const { right, room } = spotOf(await standNow($), { columns: e.props.bodyColumns, his: columnsFor(0), mini: HELPER_WIDTH / ACROSS, room: fits, least: 0 })
   const columns = columnsFor(room)
 
   return (
     <Box width={e.props.bodyColumns} height={ROWS} justifyContent="flex-end" paddingRight={right}>
-      <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={ROWS} props={{ ...doing, room, most, everyone, ...(movement === 'always' && { moves: true }), ...(Object.keys(chosen).length > 0 && { chosen }), style: await styleHere($), ...(terminal.isPlain && { isPlain: true }), isUp: here === 'here' }} />
+      <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={ROWS} props={{ ...doing, room, most, ...dressed, ...(movement === 'always' && { moves: true }), ...(Object.keys(chosen).length > 0 && { chosen }), ...(Object.keys(dials).length > 0 && { dials }), style: await styleHere($), ...(terminal.isPlain && { isPlain: true }), isUp: here === 'here' }} />
     </Box>
   )
 }

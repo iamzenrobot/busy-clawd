@@ -301,7 +301,7 @@ test('stopped together with his agents he stays at his desk, whichever end is he
   expect([act(), last()?.helpers]).toEqual(['pause', []])
 })
 
-test('after a no to a permission he sits on at his desk, as when he is stopped, and doesn’t celebrate', async ($, on) => {
+test('after a no to a permission he stands there again at once, and doesn’t celebrate', async ($, on) => {
   const { opens, submit, starts, runs, ends, saysNo, pass, act, last, seen } = session($, on)
   await opens()
   await submit('sdk')
@@ -309,13 +309,14 @@ test('after a no to a permission he sits on at his desk, as when he is stopped, 
   await runs('Bash')
   const desk = last()?.computer
   await saysNo('t1')
-  expect([act(), last()?.computer]).toEqual(['pause', desk])
-  // What to do instead is still the same job, and that is celebrated.
+  expect([act(), last()?.isToldNo]).toEqual(['idle', true])
+  // He never sat on at his desk for it, and nothing more comes of it.
   await pass(20_000)
+  expect([act(), seen.some(({ act }) => act === 'pause' || act === 'done')]).toEqual(['idle', false])
+  // The next message begins like any other, and is celebrated.
   await submit('sdk')
   await starts('t2')
-  expect([act(), last()?.computer]).toEqual(['think', desk])
-  expect(seen.some(({ act }) => act === 'done')).toBe(false)
+  expect([act(), last()?.isToldNo, last()?.computer === desk]).toEqual(['ponder', undefined, false])
   await ends('t2')
   expect(act()).toBe('done')
   // Nor does he celebrate it later, once the agents that were at work meanwhile are done.
@@ -324,9 +325,9 @@ test('after a no to a permission he sits on at his desk, as when he is stopped, 
   await starts('t3')
   await starts('a', 'a')
   await saysNo('t3')
-  expect(act()).toBe('team')
+  expect([act(), last()?.isToldNo]).toEqual(['team', undefined])
   await ends('a', 'answer', 'a')
-  expect(act()).toBe('idle')
+  expect([act(), last()?.isToldNo]).toEqual(['idle', undefined])
 })
 
 test('a Claude Code that doesn’t know of interruptions loads him all the same, and he does without', async () => {
@@ -686,7 +687,7 @@ test('`/clear` does not have him begin afresh for a moment, with agents at work 
   await raise('turn.start', { turnId: 'a1', text: '', agentId: 'a' })
   await raise('turn.complete', { turnId: 't1', ...ended, reason: 'refusal' })
   const before = await drawn()
-  expect(before).toMatchObject({ act: 'team', refusals: 1 })
+  expect(before).toMatchObject({ act: 'shielded', helpers: [0] })
   // Claude Code forgets what was held for the last conversation, and has him drawn again at once.
   let meanwhile: unknown
   await raise('session.load', { messages: [] }, async () => {
@@ -694,7 +695,8 @@ test('`/clear` does not have him begin afresh for a moment, with agents at work 
     meanwhile = await drawn()
     return { id: 'new' }
   })
-  expect([meanwhile, await drawn()]).toEqual([before, before])
+  // Then he only has his agent to look after: the shield was for the last one.
+  expect([meanwhile, await drawn()]).toEqual([before, { ...(before as Doing), act: 'team' }])
   await raise('turn.complete', { turnId: 'a1', ...ended, agentId: 'a' })
 })
 
@@ -744,6 +746,18 @@ test('what a tool is called for is not a word inside another word', () => {
     ['NoReplyNeeded', undefined], ['ExitPlanMode', undefined], ['WrapUp', undefined], ['mcp__ccd_turn__wrap_up', undefined],
     ['mcp__spotify__create_playlist', 'command'], ['mcp__github__create_pull_request_review', 'command'], ['mcp__github__list_comments', 'read'], ['mcp__github__add_issue_comment', 'reply'],
     ['mcp__calendar__list_events', 'read'], ['mcp__drive__getFileMetadata', 'read'], ['ReadMcpResourceTool', 'read'], ['mcp__chrome-devtools__click', 'web'],
+  ]
+  expect(wrong.map(([tool]) => [tool, actForTool(tool)])).toEqual(wrong)
+})
+
+test('a tool that changes something is not reading, whatever it is changed in, and what a connector is called says nothing', () => {
+  const wrong: [string, Act | undefined][] = [
+    ['mcp__trello__add_to_list', 'command'], ['mcp__jira__update_status', 'command'], ['mcp__gmail__mark_as_read', 'command'], ['mcp__notion__createView', 'command'],
+    ['mcp__search-console__submit_sitemap', 'command'], ['mcp__list-manager__run', 'command'], ['mcp__comments__run', 'command'],
+    ['mcp__trello__get_list', 'read'], ['mcp__notion__notion-search', 'read'], ['mcp__slack__slack_read_channel', 'read'], ['mcp__docs__batch_get', 'read'], ['mcp__db__postgres_query', 'read'],
+    ['mcp__x__get_update_status', 'read'], ['mcp__x__searchThreads', 'read'], ['mcp__github__list_comments', 'read'], ['mcp__x__delete_comment', 'reply'], ['mcp__x__reply_to_list', 'reply'], ['mcp__x__comment_on_status', 'reply'],
+    ['Read', 'read'], ['Glob', 'read'], ['LSP', 'read'], ['ToolSearch', 'read'], ['Skill', 'read'],
+    ['Artifact', 'code'], ['SendUserFile', 'reply'], ['PushNotification', 'reply'],
   ]
   expect(wrong.map(([tool]) => [tool, actForTool(tool)])).toEqual(wrong)
 })

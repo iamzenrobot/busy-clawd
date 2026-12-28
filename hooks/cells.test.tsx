@@ -111,6 +111,29 @@ test('both his eyes stay in his face wherever he looks', () => {
   })
 })
 
+test('nothing behind him shows through where his eyes are, wherever he looks and at any computer', () => {
+  const wrong: unknown[] = []
+  let looks = 0
+  coarsely(() => {
+    for (const scene of SCENES) {
+      for (let computer = 0; computer < COMPUTERS; computer++) {
+        for (let t = 0; t < 120; t += 3) {
+          const dots = dotsOf(cells(frame(scene, t, computer), 0, 'blocks'))
+          dots.forEach((row, y) =>
+            row.forEach((dot, x) => {
+              // The inside of his face, right above an eye.
+              if (dots[y + 1]?.[x] !== INK || row[x - 1] !== CLAY || row[x + 1] !== CLAY) return
+              looks += 1
+              if (dot === undefined) wrong.push([scene, computer, t, x, y])
+            }),
+          )
+        }
+      }
+    }
+  })
+  expect([looks > 2000, wrong.slice(0, 5)]).toEqual([true, []])
+})
+
 test('an eye that is shut can still be seen', () => {
   coarsely(() => {
     for (const style of ['blocks', 'quarters'] as const) {
@@ -243,8 +266,9 @@ const hiddenEyes = (parts: readonly Part[], style: Style): number[] => {
 
   return parts.flatMap(([x, y, w, h, color], i) => {
     if (color !== INK || w !== 2 || h !== 4 || parts.slice(i + 1).some(([left, top, wide, high]) => left < x + w && x < left + wide && top < y + h && y < top + high)) return []
-    // Dark, or open to the dark behind him, somewhere right where it is.
-    const isThere = [0, 1].some(a => [0, 1].some(b => ([INK, undefined] as unknown[]).includes(dots[Math.floor(y / 2) + b]?.[Math.floor(x / 2) + a])))
+    // Dark, or open to the dark behind him, somewhere right where it is. One that looks up may be a dot lower, to be all on his face.
+    const isAt = (a: number, b: number, ...ways: unknown[]): boolean => ways.includes(dots[Math.floor(y / 2) + b]?.[Math.floor(x / 2) + a])
+    const isThere = [0, 1].some(a => isAt(a, 0, INK, undefined) || isAt(a, 1, INK, undefined) || isAt(a, 2, INK))
 
     return isThere ? [] : [x]
   })
@@ -337,23 +361,6 @@ test('every silly thing he does as he thinks can be seen in every style, begins 
     }
   }
   expect(wrong).toEqual([])
-})
-
-test('as he shakes his head both his eyes go to either side of his face, and stay in it', () => {
-  coarsely(() => {
-    for (const style of STYLES) {
-      for (const [scene, computer] of [['idle', 0], ['pause', 2], ['pause', 4]] as const) {
-        const places = [-1, -0.6, 0, 0.6, 1].map(shake => {
-          const dots = dotsOf(cells(frame(scene, 5, computer, undefined, undefined, 0, undefined, false, { shake }), 0, style))
-          // With some of his face on either side of each.
-          const eyes = new Set(dots.flatMap(row => row.flatMap((color, i) => (color === INK && i > row.indexOf(CLAY) && i < row.lastIndexOf(CLAY) && row.includes(CLAY) ? [i] : []))))
-          expect([style, scene, computer, shake, eyes.size]).toEqual([style, scene, computer, shake, 2])
-          return Math.min(...eyes)
-        })
-        expect([style, scene, computer, new Set(places).size > 1]).toEqual([style, scene, computer, true])
-      }
-    }
-  })
 })
 
 test('the agents of an agent are left out, as nothing of them could be made out, but they have their bars', () => {

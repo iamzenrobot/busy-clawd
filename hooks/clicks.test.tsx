@@ -217,7 +217,7 @@ test('clicked at any desk he looks straight out and smiles for about a second, h
   }
 })
 
-test('clicked in his sleep he opens his eyes, then waves, and stays awake: forty seconds to an idle, five minutes to sleep', () => {
+test('clicked in his sleep he opens his eyes, then waves, and stays awake: a minute to an idle, five to sleep', () => {
   for (const since of [60, 67, 84]) {
     const him = actor(Object.assign(asleep(), { since }))
     const zs = him.now().filter(([, , , , color]) => color === LINE).length
@@ -245,7 +245,7 @@ test('clicked in his sleep he opens his eyes, then waves, and stays awake: forty
     if (idleAt === -1 && him.live.idle !== undefined) idleAt = ticks
     if (him.live.scene === 'sleep') asleepAt = ticks
   }
-  expect([Math.abs(idleAt - 400) <= 2, asleepAt >= 3000 && asleepAt <= 3115]).toEqual([true, true])
+  expect([Math.abs(idleAt - 600) <= 2, asleepAt >= 3000 && asleepAt <= 3115]).toEqual([true, true])
   // Work that has just come in gets him up by itself, and nothing puts that off.
   const busy = actor(asleep())
   hear(busy.live, doing('ponder'))

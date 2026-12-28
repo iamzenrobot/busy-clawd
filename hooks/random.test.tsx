@@ -137,10 +137,10 @@ const world = (random: () => number, isMessy: boolean, hasPicked: boolean) => {
   }
 }
 
-const RESTING = ['idle', 'done', 'pause', 'lost', 'spent']
+const RESTING = ['idle', 'done', 'pause', 'lost', 'shielded', 'spent']
 let ids = 0
 /** One response of the main conversation, with everything that may go on meanwhile. */
-const respond = async (now: ReturnType<typeof world>, shells: Set<string>, check: (when: string) => void): Promise<void> => {
+const respond = async (now: ReturnType<typeof world>, shells: Set<string>, check: (when: string) => void): Promise<string> => {
   const { raise, pick, random, agents, hooks, $, wrong, trace } = now
   const turnId = `t${++ids}`
   const origin = pick(['sdk', 'sdk', 'composer', 'task-notification', 'peer', 'peer-send-message', 'scheduled-trigger'])
@@ -259,6 +259,8 @@ const respond = async (now: ReturnType<typeof world>, shells: Set<string>, check
   letGo()
   await busy
   await settle()
+
+  return reason
 }
 /** Some agents that begin or end all at once. */
 const crowd = (now: ReturnType<typeof world>): Promise<void>[] =>
@@ -309,12 +311,13 @@ for (const isMessy of [false, true]) {
         crew.helpers.forEach(id => known.add(id))
       }
       for (let turn = 0; turn < 25; turn++) {
-        await respond(now, shells, check)
+        const reason = await respond(now, shells, check)
         const crew = now.crew()
         if (crew !== undefined) seen.add(crew.act)
         if (wrong.length > 0) fail(wrong.join('; '))
         if (!isMessy && crew !== undefined) {
-          if (working() > 0 && crew.act !== 'team') fail('does not watch them')
+          if ((crew.act === 'shielded') !== (reason === 'refusal') && crew.act !== 'spent') fail('there is a shield for no reason, or none')
+          if (working() > 0 && crew.act !== 'team' && crew.act !== 'shielded') fail('does not watch them')
           if (working() === 0 && !RESTING.includes(crew.act)) fail('works on after the end')
           if ((crew.shell === 'running') !== (shells.size > 0)) fail('the little terminal is wrong')
         }
@@ -348,6 +351,6 @@ for (const isMessy of [false, true]) {
       if (now.timers() !== (hasPicked ? 0 : 1) || now.most() > 12) fail(`timers: ${now.timers()} left, ${now.most()} at once`)
       if (JSON.stringify(crew).length > 3000) fail('grows')
     }
-    expect([...seen].sort()).toEqual(['code', 'command', 'compact', 'done', 'idle', 'lost', 'pause', 'ponder', 'read', 'reply', 'spent', 'stuck', 'team', 'think', 'web'])
+    expect([...seen].sort()).toEqual(['code', 'command', 'compact', 'done', 'idle', 'lost', 'pause', 'ponder', 'read', 'reply', 'shielded', 'spent', 'stuck', 'team', 'think', 'web'])
   })
 }

@@ -56,8 +56,8 @@ const type = async ($: Engine, args: string, isFullscreen = false): Promise<stri
 const begin = ($: Engine, turnId = 't1') => $.turn.start({ text: 'hi', turnId })
 const over = ($: Engine, reason: 'answer' | 'aborted' = 'answer', turnId = 't1') => $.turn.complete({ turnId, answer: 'x', durationMs: 1, isAborted: reason === 'aborted', reason })
 
-type Mounted = { find: (query: { type: 'Client' }) => Promise<{ props: Record<string, unknown> } | undefined>; findAll: (query: { type: 'Text'; in: string }) => Promise<readonly { text: string; props: Record<string, unknown> }[]>; advance: (ms: number) => Promise<unknown> }
-const isThere = async (ui: Mounted): Promise<boolean> => (await ui.find({ type: 'Client' })) !== undefined
+type Mounted = { find: (query: { type: 'Client' }) => Promise<{ key?: string; props: Record<string, unknown> } | undefined>; findAll: (query: { type: 'Text'; in: string }) => Promise<readonly { text: string; props: Record<string, unknown> }[]>; advance: (ms: number) => Promise<unknown> }
+const isThere = async (ui: Mounted): Promise<boolean> => (await ui.find({ type: 'Client' }))?.key?.startsWith('clawd-') === true
 const picture = async (ui: Mounted): Promise<string> => JSON.stringify((await ui.findAll({ type: 'Text', in: 'clawd-0' })).map(({ text, props }) => [text, props]))
 /** How many of his characters there are. */
 const muchOf = async (ui: Mounted): Promise<number> => (await ui.findAll({ type: 'Text', in: 'clawd-0' })).reduce((sum, { text }) => sum + [...text].filter(one => one !== ' ').length, 0)
@@ -212,7 +212,7 @@ test('he gives way to a survey, and stays away where he could be pushed off the 
 })
 
 test('the fullscreen layout has him where he always was, and nothing in the band', async ($, on) => {
-  const { clock, opened } = engine(on, ON())
+  const { clock, opened, kept } = engine(on, ON())
   await $.session.start(START)
   const above = await $.ui.mount(band({ isFullscreen: true }))
   const him = await $.ui.mount(beside)
@@ -220,9 +220,18 @@ test('the fullscreen layout has him where he always was, and nothing in the band
   await pass(him, clock, 600)
   expect([await isThere(above), await above.keepsBeneath(), await isThere(him)]).toEqual([false, true, true])
   expect('isUp' in ((await him.find({ type: 'Client' }))?.props.props as object)).toBe(false)
-  // There the command only ever opens his wardrobe.
-  for (const args of ['', 'on', 'off']) expect(await type($, args, true)).toBe(undefined)
-  expect(opened).toHaveLength(3)
+  // There the command opens his wardrobe, or sends him away from there and has him back. The classic layout keeps what it has.
+  expect([await type($, '', true), opened.length]).toEqual([undefined, 1])
+  for (const [args, isHis] of [['off', false], ['on', true]] as const) {
+    expect(await type($, args, true)).toContain(isHis ? '/clawd off' : '/clawd on')
+    await him.advance(1)
+    expect([await isThere(him), kept.get('fullscreen'), kept.get('classic'), opened.length]).toEqual([isHis, args, 'on', 1])
+  }
+  // Sent away in another session, he goes from here with the next message.
+  kept.set('fullscreen', 'off')
+  await begin($)
+  await him.advance(1)
+  expect(await isThere(him)).toBe(false)
   await above.unmount()
   await him.unmount()
 })
@@ -265,7 +274,7 @@ test('what he is made of is picked in his wardrobe there too, and counts at once
   const isQuarters = async (): Promise<boolean> => (await ui.findAll({ type: 'Text', in: 'clawd-0' })).every(({ text }) => [...text].every(one => ' ▀▄▌▐▚▞▘▝▖▗▛▜▙▟█'.includes(one)))
   expect(await isQuarters()).toBe(false)
   const pane = await $.ui.mount({ plugin: 'busy-clawd', component: 'Pane', requestId: 'wardrobe', props: { title: 'Clawd’s wardrobe', isFocused: true, bodyColumns: 90, placement: 'inline', scroll: { offset: 0, bodyRows: 12 }, view: {} }, surface: 'terminal' })
-  await pane.press({ key: 'side-animations' })
+  await pane.press({ key: 'side-settings' })
   await pane.press({ key: 'style-quarters' })
   await pass(ui, clock, 200)
   expect(await isQuarters()).toBe(true)
@@ -387,7 +396,7 @@ test('it is in his wardrobe in a terminal, beside the other two, and not in the 
   await $.session.start(START)
   const pane = (surface: 'terminal' | 'desktop') => ({ plugin: 'busy-clawd', component: 'Pane', requestId: 'wardrobe', props: { title: 'Clawd’s wardrobe', isFocused: true, bodyColumns: surface === 'terminal' ? 38 : 67, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }, surface }) as const
   const ui = await $.ui.mount(pane('terminal'))
-  await ui.press({ key: 'side-animations' })
+  await ui.press({ key: 'side-settings' })
   const labels = async (): Promise<unknown[]> => (await ui.findAll({ type: 'Button' })).filter(({ key }) => key?.startsWith('classic-') === true).map(({ props }) => props.label)
   expect(await labels()).toEqual(['Off (on)', 'While Claude works'])
   await ui.press({ key: 'classic-on' })

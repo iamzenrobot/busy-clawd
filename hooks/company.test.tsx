@@ -231,25 +231,28 @@ for (const surface of ['desktop', 'vscode'] as const) {
     expect(await minis()).toBe(3)
 
     const ui = await $.ui.mount(wardrobe(surface))
-    const chosen = async (): Promise<string[]> => (await ui.findAll({ type: 'Button' })).filter(({ key, props }) => key?.startsWith('company-') === true && /chosen|\(on\)/.test(String(props.label))).map(({ key }) => key ?? '')
-    await ui.press({ key: 'side-animations' })
-    expect(await chosen()).toEqual(['company-5'])
-    await ui.press({ key: 'company-1' })
-    await him.advance(2000)
-    expect([await chosen(), await minis(), kept.get('company')]).toEqual([['company-1'], 1, 1])
-    await ui.press({ key: 'company-0' })
-    await him.advance(2000)
-    expect([await chosen(), await minis(), kept.get('company')]).toEqual([['company-0'], 0, 0])
+    /** How many there may be, as the window says it. */
+    const chosen = async (): Promise<string | undefined> => /, (.*) now/.exec(String((await ui.find({ key: 'less-company' }))?.props.label))?.[1]
+    const press = async (which: 'less' | 'more', times: number): Promise<void> => {
+      for (let i = 0; i < times; i++) await ui.press({ key: `${which}-company` })
+    }
+    await ui.press({ key: 'side-settings' })
+    expect(await chosen()).toBe('up to five')
+    for (const [many, says, are] of [[4, 'four', 3], [3, 'three', 3], [2, 'two', 2], [1, 'one', 1], [0, 'none', 0]] as const) {
+      await press('less', 1)
+      await him.advance(2000)
+      expect([await chosen(), await minis(), kept.get('company')]).toEqual([says, are, many])
+    }
 
     // While it can't be written it still counts here, and it is written as soon as it can be.
     is.broken = true
-    await ui.press({ key: 'company-5' })
+    await press('more', 5)
     await him.advance(3000)
-    expect([await chosen(), await minis(), kept.get('company')]).toEqual([['company-5'], 3, 0])
+    expect([await chosen(), await minis(), kept.get('company')]).toEqual(['up to five', 3, 0])
     is.broken = false
     await $.turn.start({ text: 'again', turnId: 't2' })
     await him.advance(100)
-    expect([await chosen(), kept.get('company')]).toEqual([['company-5'], 5])
+    expect([await chosen(), kept.get('company')]).toEqual(['up to five', 5])
 
     // Another session may pick something else, which comes with the next message.
     kept.set('company', 1)
@@ -257,15 +260,15 @@ for (const surface of ['desktop', 'vscode'] as const) {
     // Told of it a moment later, they are gone in half a second.
     await him.advance(100)
     await him.advance(700)
-    expect([await chosen(), await minis()]).toEqual([['company-1'], 1])
+    expect([await chosen(), await minis()]).toEqual(['one', 1])
     await ui.unmount()
     await him.unmount()
   })
 }
 
 test('whatever nonsense is kept, he has as many as fit', () => {
-  for (const kept of [undefined, null, -1, 2, 5, 6, '1', [], {}, NaN, true]) expect(companyFrom(kept)).toBe(MOST_HELPERS)
-  expect([companyFrom(0), companyFrom(1)]).toEqual([0, 1])
+  for (const kept of [undefined, null, -1, 2.5, 5, 6, '1', [], {}, NaN, true]) expect(companyFrom(kept)).toBe(MOST_HELPERS)
+  expect([0, 1, 2, 3, 4].map(companyFrom)).toEqual([0, 1, 2, 3, 4])
 })
 
 test('something picked while he looks at a slow store is not undone by what it says', async () => {

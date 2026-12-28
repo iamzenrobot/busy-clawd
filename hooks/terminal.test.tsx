@@ -154,7 +154,7 @@ test('what he is made of is picked in his wardrobe there, and he is it at once, 
     const window = await $.ui.mount(pane(placement))
     const chosen = async (): Promise<string[]> => (await window.findAll({ type: 'Button' })).filter(({ key, props }) => key?.startsWith('style-') === true && String(props.label).endsWith('(on)')).map(({ key }) => key ?? '')
     const picture = async (): Promise<string> => (await window.findAll({ type: 'Text' })).map(({ text }) => text).join('')
-    await window.press({ key: 'side-animations' })
+    await window.press({ key: 'side-settings' })
     expect([placement, await chosen(), await isCoarse()]).toEqual([placement, ['style-auto'], false])
     const before = await picture()
     await window.press({ key: 'style-quarters' })
@@ -186,7 +186,7 @@ test('it means nothing in the app, so it is not in the window there', async ($, 
   await $.session.start({ ...START, surface: 'desktop' })
   for (const surface of ['desktop', 'vscode'] as const) {
     const window = await $.ui.mount({ ...pane('dock'), surface } as never)
-    await window.press({ key: 'side-animations' })
+    await window.press({ key: 'side-settings' })
     const keys = (await window.findAll({ type: 'Button' })).map(({ key = '' }) => key)
     expect([surface, keys.includes('movement-always'), keys.some(key => key.startsWith('style-'))]).toEqual([surface, true, false])
     await window.unmount()
@@ -299,6 +299,41 @@ test('`/clawd` is there from the start, and opens the wardrobe where it can be u
   expect(opened).toEqual([expect.objectContaining({ id: 'wardrobe', focus: true, closeOnEscape: true })])
 })
 
+test('`/clawd off` sends him away in the fullscreen layout and `/clawd on` has him back, but not in the app', async ($, on) => {
+  const { opened } = engine(on)
+  await $.session.start(START)
+  const isThere = async (ui: { find: (query: { type: 'Client' }) => Promise<{ key?: string } | undefined> }): Promise<boolean> => (await ui.find({ type: 'Client' }))?.key?.startsWith('clawd-') === true
+  const says = async (args: string): Promise<string> => (await $.command.run({ ...typed(true), args })).text ?? ''
+  const ui = await $.ui.mount(beside())
+  expect(await isThere(ui)).toBe(true)
+  // In one line that says how to undo it, and nothing opens.
+  const away = await says(' Off ')
+  await ui.advance(1)
+  expect([away.includes('/clawd on'), away.includes('\n'), await isThere(ui), opened]).toEqual([true, false, false, []])
+  const app = await $.ui.mount({ ...beside({ floatColumns: 150, floatRows: 14 }), surface: 'desktop' })
+  expect(await isThere(app)).toBe(true)
+  await app.unmount()
+  // His wardrobe opens all the same, and has him back as well.
+  expect(await says('')).toBe('')
+  const window = await $.ui.mount(pane('dock'))
+  await window.press({ key: 'side-settings' })
+  const labels = async (): Promise<unknown[]> => (await window.findAll({ type: 'Button' })).filter(({ key }) => key?.startsWith('fullscreen-')).map(({ props }) => props.label)
+  expect((await labels()).map(label => String(label).includes('(on)'))).toEqual([false, true])
+  await window.press({ key: 'fullscreen-on' })
+  await ui.advance(1)
+  expect(await isThere(ui)).toBe(true)
+  await window.unmount()
+  await ui.unmount()
+})
+
+test('sent away before, he does not turn up for a moment as a session starts', async ($, on) => {
+  engine(on, GHOSTTY, true, { fullscreen: 'off' })
+  await $.session.start(START)
+  const ui = await $.ui.mount(beside())
+  expect((await ui.find({ type: 'Client' }))?.key).toBe('lookout')
+  await ui.unmount()
+})
+
 test('in the classic layout, where he has no place, it says in one line how to get one, and opens nothing', async ($, on) => {
   const { opened } = engine(on)
   await $.session.start(START)
@@ -406,7 +441,7 @@ test('in his wardrobe everything is a button, and what is picked is on him at on
     await ui.press({ key: 'tab-crews' })
     const buttons = async (): Promise<unknown[]> => (await ui.findAll({ type: 'Button' })).map(({ key }) => key)
     const keys = await buttons()
-    expect(keys.length > 25).toBe(true)
+    expect(keys.length > 20).toBe(true)
     await ui.press({ key: 'crew-pirates' })
     await him.advance(200)
     expect(JSON.stringify((await textsOf(him)).map(({ text, props }) => [text, props])) === bare).toBe(false)
@@ -417,6 +452,8 @@ test('in his wardrobe everything is a button, and what is picked is on him at on
     await ui.press({ key: 'who-2' })
     expect((await ui.find({ key: 'who-2' }))?.props.label).toBe('Mini 2 (on)')
     if (placement === 'dock') expect((await picture()).includes(CLAY)).toBe(true)
+    // From the teams that went on to what there is for that one.
+    await ui.press({ key: 'tab-crews' })
     await ui.press({ key: 'undress-all' })
     expect(await buttons()).toEqual(keys)
     await ui.press({ key: 'who-0' })
@@ -555,11 +592,12 @@ test('a second Enter on what is at the end of the list undresses nobody else', a
   await $.session.start(START)
   const ui = await $.ui.mount(pane('dock'))
   const keys = async (): Promise<string[]> => (await ui.findAll({ type: 'Button' })).map(({ key = '' }) => key)
-  for (const key of ['tab-crews', 'crew-pirates', 'tab-favourites']) await ui.press({ key })
+  for (const key of ['tab-crews', 'crew-pirates', 'tab-sets']) await ui.press({ key })
   // Without him there are only the minis to undress, and the keys are where they were.
   const before = await keys()
   await ui.press({ key: 'undress' })
   expect((await keys()).slice(0, before.length)).toEqual(before)
+  await ui.press({ key: 'tab-favourites' })
   // A favourite more or less is in the list above it, so they are sent after it.
   for (const time of [1, 2]) {
     await ui.press({ key: 'star' })

@@ -2,12 +2,13 @@ import type { EngineInterface, On } from 'claude-code'
 import { expect, mock } from 'claude-code/testing'
 import type { Engine, FoundElement, Mounted } from 'claude-code/testing'
 
+import { ARRIVE } from './arrivals'
 import { choose } from './choices'
 import { him, IDLE } from './idles'
 import type { Pastime } from './idles'
 import { begin, betweenOf, dropOf, idleOf, move, tick, timeOf } from './motion'
 import { test } from './patient'
-import { SHELVES } from './playbill'
+import { SHELVES } from './reels'
 import { chosenFrom, tick as flip, tickedOf, tickOnly } from './repertoire'
 import type { Kind, Turn } from './repertoire'
 import { CLAY, r } from './pixels'
@@ -83,14 +84,14 @@ for (const which of WINDOWS) {
       await go(ui, `kind-${kind.id}`)
       expect(await ticked(ui, kind, which)).toEqual(idsOf(kind))
       const keys = await keysOf(ui)
-      expect([kind.id, keys.length - new Set(keys).size, keys.includes(`none-${kind.id}`)]).toEqual([kind.id, 0, kind.mayBeNone === true])
-      expect(keys.filter(key => key.startsWith('only-')).length).toBe(kind.turns.length > 1 ? kind.turns.length : 0)
+      expect([kind.id, keys.length - new Set(keys).size, keys.includes(`none-${kind.id}`)]).toEqual([kind.id, 0, kind.mayBeNone === true && kind.isEach !== true])
+      expect(keys.filter(key => key.startsWith('only-')).length).toBe(kind.turns.length > 1 && kind.isEach !== true ? kind.turns.length : 0)
       await go(ui, `kind-${kind.id}`)
       expect(await keysOf(ui)).toEqual(folded)
     }
-    // All of them at once.
+    // All of them at once. Whatever plays in there is counted by itself, in `film.test.tsx`.
     await go(ui, ...kinds.map(({ id }) => `kind-${id}`))
-    expect(JSON.stringify(await ui.drawn()).length < 400_000).toBe(true)
+    expect(JSON.stringify(await ui.drawn()).length < (which === 'desktop' ? 900_000 : 100_000)).toBe(true)
     expect(kept.has('choices')).toBe(false)
     await ui.unmount()
   })
@@ -98,7 +99,8 @@ for (const which of WINDOWS) {
   test(`${which}: a press ticks or unticks one, only this one is one press, and all of them come back with one more`, async ($, on) => {
     const kept = engine(on, which)
     const ui = await open($, which)
-    for (const kind of kinds) {
+    // Those that are each a thing of their own have a test in `trials.test.tsx`.
+    for (const kind of kinds.filter(({ isEach }) => isEach !== true)) {
       const [first, second] = kind.turns
       if (first === undefined) throw new Error('an empty kind')
       const has = (): string[] => tickedOf(kind, chosenFrom(kept.get('choices'))).map(({ id }) => id)
@@ -148,9 +150,7 @@ test('in a terminal nothing that is pressed changes how many buttons come before
       const upTo = before.slice(0, before.indexOf(key) + 1)
       expect([key, (await keysOf(ui)).slice(0, upTo.length)]).toEqual([key, upTo])
     }
-    await press('side-outfits')
-    await press('side-animations')
-    await press('company-1')
+    for (const side of ['cosmetics', 'settings', 'animations']) await press(`side-${side}`)
     for (const { id, turns } of kinds) {
       await press(`kind-${id}`)
       const keys = (await keysOf(ui)).filter(key => key.endsWith(`-${id}`) && !key.startsWith('kind-'))
@@ -163,41 +163,90 @@ test('in a terminal nothing that is pressed changes how many buttons come before
 })
 
 for (const which of WINDOWS) {
-  test(`${which}: what he wears and what he does are on two sides, and how many minis there may be is with what he does`, async ($, on) => {
+  test(`${which}: what he wears, what he does and what there is to set are on three sides, each with nothing of the others`, async ($, on) => {
     engine(on, which)
     const ui = await open($, which)
     const has = async (start: string): Promise<boolean> => (await keysOf(ui)).some(key => key.startsWith(start))
-    const seen = async (): Promise<boolean[]> => [await has('company-'), await has('kind-'), await has('tab-'), await has('who-'), await has('side-outfits')]
-    expect([which, await seen()]).toEqual([which, [true, true, false, false, true]])
-    // What is unfolded stays so while the other side is looked at.
-    await go(ui, 'kind-letter', 'side-outfits')
-    expect([which, await seen()]).toEqual([which, [false, false, true, true, true]])
+    const seen = async (): Promise<string[]> => {
+      const all = []
+      for (const start of ['side-cosmetics', 'side-animations', 'side-settings', 'tab-', 'who-', 'kind-', 'movement-', 'more-company', 'more-idle', 'back-to-normal']) if (await has(start)) all.push(start)
+      return all
+    }
+    const SIDES = ['side-cosmetics', 'side-animations', 'side-settings']
+    expect([which, await seen()]).toEqual([which, [...SIDES, 'kind-']])
+    // What is unfolded stays so while another side is looked at.
+    await go(ui, 'kind-letter', 'side-cosmetics')
+    expect([which, await seen()]).toEqual([which, [...SIDES, 'tab-', 'who-']])
+    await go(ui, 'side-settings')
+    expect([which, await seen()]).toEqual([which, [...SIDES, 'movement-', 'more-company', 'more-idle', 'back-to-normal']])
+    const marks = (await ui.findAll({ type: 'Button' })).slice(0, 3).map(labelOf)
+    expect([which, marks]).toEqual([which, ['Cosmetics', 'Animations', which === 'desktop' ? 'Settings, showing' : 'Settings (on)']])
     await go(ui, 'side-animations')
     expect([which, await has('tick-jelly-letter')]).toEqual([which, true])
     await ui.unmount()
   })
 }
 
-test('each has a picture of its own, in which he is to be seen', async ($, on) => {
+/** The pictures in the window that have him in them, those that play and those that don't. */
+const picturesIn = async (ui: Ui): Promise<{ playing: string[]; standing: string[] }> => {
+  const all = (await ui.findAll({ type: 'Svg' })).map(({ props }) => String(props.source)).filter(source => source.includes(`<path fill="${CLAY}"`))
+
+  return { playing: all.filter(source => source.includes('<style>')), standing: all.filter(source => !source.includes('<style>')) }
+}
+test('each has a picture of its own that plays, and a folded row one that stands still', async ($, on) => {
   engine(on, 'desktop')
   for (const columns of [20, 39, 67, 90]) {
     const ui = await open($, 'desktop', columns)
-    const seen = async (): Promise<string[]> => (await ui.findAll({ type: 'Svg' })).map(({ props }) => `${String(props.width)} ${String(props.source)}`).filter(one => one.includes(`fill="${CLAY}" d="M`))
-    // One for each kind as well, but for a narrow window.
-    const small = await seen()
-    expect([columns, small.length]).toEqual([columns, columns < 65 ? 0 : kinds.length])
+    // One for each kind, but not in a narrow window.
+    const folded = await picturesIn(ui)
+    expect([columns, folded.standing.length, new Set(folded.standing).size, folded.playing.length]).toEqual([columns, ...(columns < 65 ? [0, 0] : [kinds.length, kinds.length]), 0])
     for (const kind of kinds) {
       await go(ui, `kind-${kind.id}`)
-      const pictures = (await seen()).filter(one => !small.includes(one)).map(one => one.replace(/^\d+ /, ''))
-      expect([columns, kind.id, pictures.length, new Set(pictures).size]).toEqual([columns, kind.id, kind.turns.length, kind.turns.length])
-      for (const source of pictures) expect(source).toMatch(/^<svg [^<>]*>(<path fill="#[0-9a-f]{6}" d="(M-?\d+ -?\d+h\d+v\d+h-\d+z)+"\/>)+<\/svg>$/)
-      // None is wider than the window.
+      const { playing, standing } = await picturesIn(ui)
+      expect([columns, kind.id, playing.length, new Set(playing).size, standing]).toEqual([columns, kind.id, kind.turns.length, kind.turns.length, folded.standing])
+      // All of one kind are as large as each other, and none is wider than the window.
+      const sizes = (await ui.findAll({ type: 'Svg' })).filter(({ props }) => String(props.source).includes('<style>')).map(({ props }) => `${String(props.width)} ${String(props.height)}`)
       const widths = (await ui.findAll({ type: 'Box' })).filter(({ props }) => props.borderStyle === 'round' && props.width !== undefined).map(({ props }) => Number(props.width))
-      expect([columns, kind.id, widths.length, widths.every(width => width > 0 && width <= columns - 3)]).toEqual([columns, kind.id, kind.turns.length, true])
+      expect([columns, kind.id, new Set(sizes).size, widths.length, widths.every(width => width > 0 && width <= columns - 3)]).toEqual([columns, kind.id, 1, kind.turns.length, true])
       await go(ui, `kind-${kind.id}`)
     }
     await ui.unmount()
   }
+})
+
+test('a tick changes nothing about the others, so they play on, and one that is unticked is only dimmed', async ($, on) => {
+  engine(on, 'desktop')
+  const ui = await open($, 'desktop')
+  await go(ui, 'kind-arrive')
+  const [first, ...others] = (await picturesIn(ui)).playing
+  await go(ui, `tick-${ARRIVE.turns[0]?.id}-arrive`)
+  const [dimmed, ...still] = (await picturesIn(ui)).playing
+  expect([dimmed, still]).toEqual([first?.replace('<svg ', '<svg opacity="0.35" '), others])
+  // With none of them ticked the row is dimmed as well.
+  const row = async (): Promise<string | undefined> => (await picturesIn(ui)).standing[kinds.indexOf(ARRIVE)]
+  const lit = await row()
+  await go(ui, 'none-arrive')
+  expect(await row()).toBe(lit?.replace('<svg ', '<svg opacity="0.35" '))
+  // It shows the one that he does.
+  await go(ui, `only-${ARRIVE.turns[0]?.id}-arrive`)
+  const other = await row()
+  expect([other?.includes('opacity'), other === lit]).toEqual([false, false])
+  await ui.unmount()
+})
+
+test('they stand still for whoever asked for less motion, unless he is to move always', async ($, on) => {
+  engine(on, 'desktop')
+  const ui = await open($, 'desktop')
+  await go(ui, 'kind-silly')
+  const rule = '@media(prefers-reduced-motion:reduce)'
+  const { playing } = await picturesIn(ui)
+  expect(playing.every(source => source.includes(rule))).toBe(true)
+  await go(ui, 'side-settings', 'movement-always', 'side-animations')
+  const always = (await picturesIn(ui)).playing
+  expect([always.length, always.some(source => source.includes(rule))]).toEqual([playing.length, false])
+  await go(ui, 'side-settings', 'movement-system', 'side-animations')
+  expect((await picturesIn(ui)).playing).toEqual(playing)
+  await ui.unmount()
 })
 
 /** The window in this very file's own copy of him, so that a list can be added to. */
@@ -217,7 +266,7 @@ const ownWindow = (surface: 'desktop' | 'terminal') => {
     env: { get: async () => undefined },
     ui: { resolve: () => ({ Box: 'Box', Button: 'Button', Svg: 'Svg', Text: 'Text' }) },
   } as unknown as EngineInterface
-  held.set('window', { value: { tab: 'crews', who: 0, part: 'everyone', isActing: true, open: ['idle'] }, version: 1 })
+  held.set('window', { value: { tab: 'crews', who: 0, side: 'animations', open: ['idle'] }, version: 1 })
 
   return {
     $,
@@ -227,7 +276,7 @@ const ownWindow = (surface: 'desktop' | 'terminal') => {
 test('one that is added to a list is there by itself: he does it, and it has its tick and its picture', async () => {
   const cartwheel: Pastime = { id: 'cartwheel', name: 'Does a cartwheel', lasts: 30, draw: () => (him(), r(20, 20, 8, 8, '#123456')) }
   const list = IDLE.turns as Pastime[]
-  list.push(cartwheel)
+  const many = list.push(cartwheel)
   try {
     const live = begin({ act: 'idle', task: null, computer: 0, helpers: [], born: 0 }, undefined, undefined, undefined, { 'idle/*': false, 'idle/cartwheel': true })
     live.untilIdle = 0
@@ -241,10 +290,10 @@ test('one that is added to a list is there by itself: he does it, and it has its
 
     const [pictures, words] = [ownWindow('desktop'), ownWindow('terminal')]
     const has = async ({ drawn }: typeof words, ...what: string[]): Promise<boolean[]> => (tree => what.map(one => tree.includes(one)))(await drawn())
-    expect(await has(pictures, 'Waiting for you, 28 of 28, unfolded', '"Does a cartwheel, ticked"', '"Only this one: Does a cartwheel"', 'fill=\\"#123456\\"')).toEqual([true, true, true, true])
-    expect(await has(words, 'Waiting for you: 28 of 28', '"[x] Does a cartwheel"')).toEqual([true, true])
+    expect(await has(pictures, `Waiting for you, ${many} of ${many}, unfolded`, '"Does a cartwheel, ticked"', '"Only this one: Does a cartwheel"', 'fill=\\"#123456\\"')).toEqual([true, true, true, true])
+    expect(await has(words, `Waiting for you: ${many} of ${many}`, '"[x] Does a cartwheel"')).toEqual([true, true])
     await choose(pictures.$, now => flip(IDLE, cartwheel, now))
-    expect(await has(pictures, 'Waiting for you, 27 of 28, unfolded', '"Does a cartwheel"')).toEqual([true, true])
+    expect(await has(pictures, `Waiting for you, ${many - 1} of ${many}, unfolded`, '"Does a cartwheel"')).toEqual([true, true])
     expect(await has(words, '"[ ] Does a cartwheel"')).toEqual([true])
     await choose(pictures.$, now => tickOnly(IDLE, cartwheel, now))
     for (const one of [pictures, words]) expect(await has(one, 'Every time: Does a cartwheel')).toEqual([true])

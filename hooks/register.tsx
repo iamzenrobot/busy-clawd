@@ -1,18 +1,22 @@
 import type { EngineInterface, On, Register } from 'claude-code'
 
-import type { Side } from '../types'
+import type { Stand } from '../types'
 import { actForTool, FOLLOWED, STARTS_AGENTS, TO_SESSION } from './acts'
 import type { JobKind } from './aside'
+import { isTried } from './choices'
 import { classicNow, goFirst, keepClassic } from './classic'
 import { lookAtLastArrival } from './entrance'
 import { comeBack, fall, isComingBack } from './falls'
+import { fullscreenNow, keepFullscreen } from './fullscreen'
 import { mindNow, pickUp, report, reportSoon, tell } from './head'
-import { checkUsage, HOW_CUT, recount, sent, takeOver, waitForUsage, welcome } from './lookups'
+import { checkUsage, HOW_CUT, lookAtFill, lookAtPlan, recount, sent, takeOver, waitForUsage, welcome } from './lookups'
 import { isTimeAsked } from './mind'
+import { handOver, hearOwn } from './own'
+import { carryOn } from './places'
 import { lookAtFirst, lookAtPicked } from './settings'
-import { keepSide, sideTyped } from './side'
 import { abovePrompt, besidePrompt, hisRowLast, isReadOut } from './spots'
-import { COMES, NO_PLACE, NOWHERE, READ_OUT, STANDS, STAYS_AWAY, terminal, TYPE_IT } from './terminal'
+import { keepStand, standTyped } from './stand'
+import { COMES, HERE_AGAIN, NO_PLACE, NOWHERE, READ_OUT, SENT_AWAY, STANDS, STAYS_AWAY, terminal, TYPE_IT } from './terminal'
 import { lookAtLast } from './usage'
 import { hangWardrobe, openWardrobe } from './window'
 
@@ -38,11 +42,27 @@ const ENDED = /<task-id>([\w-]+)<\/task-id>(?:\s*<([\w-]+)>[^<]*<\/\2>)*?\s*<sta
 const NEWS = /<task-id>[\w-]+<\/task-id>(?:\s*<(?!status\b)([\w-]+)>[^<]*<\/\1>)*?\s*<summary>/
 
 /** What there is of what he follows in Claude Code's list of all that runs in the background. */
-const KINDS: Readonly<Record<string, JobKind>> = { shell: 'command' }
+const KINDS: Readonly<Record<string, JobKind>> = { shell: 'command', monitor: 'watch' }
 /** Who wants something, if it isn't somebody who has written it here. */
-const WHO: Readonly<Record<string, 'note' | 'agent' | 'schedule'>> = { 'task-notification': 'note', peer: 'agent', 'scheduled-trigger': 'schedule' }
+const WHO: Readonly<Record<string, 'note' | 'agent' | 'schedule' | 'phone'>> = {
+  'task-notification': 'note',
+  peer: 'agent',
+  'scheduled-trigger': 'schedule',
+  // Remote Control: the Claude app on a phone, or a browser or an app on another computer. Then Slack, Telegram and the like.
+  bridge: 'phone',
+  'slack-ping': 'phone',
+  channel: 'phone',
+}
+/** What a command answers that failed, at the very beginning. One that you stopped says so right after it, and one that wasn't allowed to run begins in another way. */
+const COMMAND = /^(Bash|PowerShell)$/
+const FAILED = /^Exit code \d+(?!\d|\s*\[Request interrupted)/
+/** The one he works for, here or from a phone. That only comes up where a response begins, and a page only in the middle of one. */
+const YOU: readonly string[] = ['composer', 'sdk', 'bridge']
 /** Why a response ended in an error, as far as that matters to him. */
 const WHY: Readonly<Record<string, 'noAnswer' | 'noUsage'>> = { overloaded: 'noAnswer', server_error: 'noAnswer', rate_limit: 'noUsage', billing_error: 'noUsage' }
+
+/** And why he isn't let in: you are signed out, the key is wrong or has run out, or this model isn't there for you. It is only told apart from the others if that is ticked. */
+const NO_ENTRY: readonly string[] = ['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required', 'cloud_credential_error', 'model_not_found']
 
 /** `/clawd`, which opens his wardrobe at once, whatever Claude is doing. He gets by without it, if it can't be had: someone may have a command of their own by that name. */
 let hasCommand = false
@@ -60,12 +80,23 @@ async function answerInClassic($: EngineInterface, typed: string): Promise<strin
   return word === 'on' ? COMES : word === 'off' ? STAYS_AWAY : (await classicNow($)) === 'on' ? undefined : NO_PLACE
 }
 
-/** What `/clawd left`, `/clawd center` and `/clawd right` answer, once he stands there. */
-async function answerSide($: EngineInterface, side: Side, isInClassic: boolean): Promise<string> {
-  if (terminal.isHere && (await isReadOut($))) return READ_OUT
-  await keepSide($, side)
+/** The same in the fullscreen layout, where he is unless he was sent away. */
+async function answerInFullscreen($: EngineInterface, typed: string): Promise<string | undefined> {
+  const word = typed.trim().toLowerCase()
+  if (word !== 'on' && word !== 'off') return undefined
+  await keepFullscreen($, word)
 
-  return isInClassic && (await classicNow($)) !== 'on' ? `${STANDS[side]} ${NO_PLACE}` : STANDS[side]
+  return word === 'on' ? HERE_AGAIN : SENT_AWAY
+}
+
+/** What `/clawd left`, `/clawd center` and `/clawd right` answer. Where he isn't to be seen just now, it also says how to have him back. */
+async function answerStand($: EngineInterface, which: Stand, isFullscreen: boolean): Promise<string> {
+  if (terminal.isHere && (await isReadOut($))) return READ_OUT
+  await keepStand($, which)
+  if (!terminal.isHere) return STANDS[which]
+  const away = isFullscreen ? ((await fullscreenNow($)) === 'off' ? SENT_AWAY : undefined) : (await classicNow($)) === 'on' ? undefined : NO_PLACE
+
+  return away === undefined ? STANDS[which] : `${STANDS[which]} ${away}`
 }
 
 /** A narrow terminal opens nothing that wasn't typed for, so there he says what to type. */
@@ -85,16 +116,32 @@ const hearInterruptions = (on: On): void => {
   })
 }
 
+/** The same for what the session waits for: only that it is you, and never for what. A permission is no news to him. */
+const hearWaiting = (on: On): void => {
+  on('session.state', ($, e, next) => {
+    if (e.waitingFor === 'dialog open' || e.waitingFor === 'input needed') report($, { is: 'waitsForYou' })
+
+    return next(e)
+  })
+}
+
 /** Which compaction this is, as two may overlap. */
 let round = 0
 
 // No theme is set, so every color, panel and font stays the app's own.
 export const register: Register = on => {
+  hearOwn(on)
+
   on('session.start', async ($, e, next) => {
     try {
       hearInterruptions(on)
     } catch {
       // An older one, where he can't tell a no from an answer.
+    }
+    try {
+      hearWaiting(on)
+    } catch {
+      // One that doesn't know of that either. He then has the shield a moment later, once the response is over.
     }
     terminal.isHere = e.surface === 'terminal'
     // Waited for, or `/clawd` as the first thing anyone types would go to Claude.
@@ -121,6 +168,8 @@ export const register: Register = on => {
   on('session.load', async ($, e, next) => {
     const done = await next(e)
     if (done.skip === undefined) takeOver($)
+    // One that goes on in this window, cleared, branched off or taken back a few steps, rather than a saved one that is opened in it.
+    if (done.skip === undefined && (e.id === undefined || e.messages !== undefined)) void carryOn($).catch(() => undefined)
 
     return done
   })
@@ -132,6 +181,7 @@ export const register: Register = on => {
     const over = by === 'note' ? [...e.text.matchAll(ENDED)].map(([, id = '', , status = '']) => ({ id, how: status === 'completed' || status === 'failed' ? status : 'stopped' }) as const) : []
     report($, { is: 'asked', by, over: over.map(({ id }) => id), isOngoing: by === 'note' && over.length === 0 && NEWS.test(e.text), isMeanwhile: e.turnId !== undefined })
     over.forEach(({ id, how }) => report($, { is: 'over', id, how }))
+    if (isTried('page') && e.turnId !== undefined && e.isMeta !== true && YOU.includes(e.origin.kind)) report($, { is: 'page' })
     if (!isLetter || e.turnId === undefined) return next(e)
     const done = await next(e)
     if (done.drop === undefined) report($, { is: 'letter', way: 'in' })
@@ -179,7 +229,7 @@ export const register: Register = on => {
 
   // Says what kind of error ended a response, just before it is over.
   on('classic.StopFailure', ($, e, next) => {
-    if (e.agent_id === undefined) report($, { is: 'failed', why: WHY[e.error] ?? 'other' })
+    if (e.agent_id === undefined) report($, { is: 'failed', why: WHY[e.error] ?? (isTried('lock') && NO_ENTRY.includes(e.error) ? 'noEntry' : 'other') })
 
     return next(e)
   })
@@ -192,6 +242,11 @@ export const register: Register = on => {
         return kind !== undefined && (status === 'running' || status === 'pending') ? [{ id, kind }] : []
       })
       report($, { is: 'listed', all })
+    }
+    // Loops and reminders: how many wait, and whether they come again. What they say is in there as well, and never looked at.
+    if (e.session_crons !== undefined) {
+      const often = e.session_crons.filter(({ recurring }) => recurring).length
+      report($, { is: 'planned', once: e.session_crons.length - often, often })
     }
 
     return next(e)
@@ -211,14 +266,26 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // Which agents belong to a workflow is only said as they are started. Of what they are to do nothing is looked at.
+  on('agent.spawn', async ($, e, next) => {
+    const started = await next(e)
+    if (e.workflow !== undefined && started.agentId !== undefined) report($, { is: 'inSwarm', id: started.agentId, run: e.workflow.runId })
+
+    return started
+  })
+
   // Watches the kind of each piece as it streams, never its words, and passes every piece on unchanged.
   on('turn.step', async function* ($, e, next) {
     const isHis = e.agentId === undefined
     if (isHis) report($, { is: 'asks' })
+    // How full the conversation is and whether Claude plans may change with every request. Neither is looked at if that isn't ticked.
+    if (isHis) void lookAtFill($).catch(() => undefined)
+    if (isHis) void lookAtPlan($).catch(() => undefined)
     try {
       for await (const piece of next(e)) {
         if (isHis) {
           report($, { is: piece.kind === 'engine' ? 'maybeThrough' : 'through' })
+          if (piece.kind === 'stop' && piece.stopReason === 'refusal') report($, { is: 'flagged' })
           if (piece.kind === 'thinking') report($, { is: 'thinks' })
           else if (piece.kind === 'text') report($, { is: 'writes', act: 'reply' })
           else if (piece.kind === 'tool') {
@@ -240,8 +307,9 @@ export const register: Register = on => {
     const act = e.agentId === undefined ? actForTool(e.tool) : undefined
     if (act === undefined) {
       const done = await next(e)
-      const { backgroundTaskId } = Object(done.result) as { [key: string]: unknown }
-      if (typeof backgroundTaskId === 'string') report($, { is: 'theirs', id: backgroundTaskId })
+      const { backgroundTaskId, taskId } = Object(done.result) as { [key: string]: unknown }
+      const id = e.tool === 'Monitor' ? taskId : backgroundTaskId
+      if (typeof id === 'string') report($, { is: 'theirs', id })
 
       return done
     }
@@ -249,12 +317,15 @@ export const register: Register = on => {
 
     try {
       const done = await next(e)
-      // All that is looked at in what a tool answers: whether it is still running in the background, by which id, or was stopped there.
-      const { backgroundTaskId, backgroundEndsWithFinalResponse, task_id, agentId, taskId } = Object(done.result) as { [key: string]: unknown }
+      // All that is looked at in what a tool answers: whether it is still running in the background, by which id and for how long at most, or was stopped there.
+      const { backgroundTaskId, backgroundEndsWithFinalResponse, task_id, agentId, taskId, timeoutMs, endsWithFinalResponse } = Object(done.result) as { [key: string]: unknown }
       report($, { is: 'started', ids: [backgroundTaskId, agentId, taskId].filter(id => typeof id === 'string') })
       if (typeof backgroundTaskId === 'string' && backgroundEndsWithFinalResponse !== true) report($, { is: 'leftRunning', one: { id: backgroundTaskId, kind: 'command' } })
+      if (e.tool === 'Monitor' && typeof taskId === 'string' && endsWithFinalResponse !== true) report($, { is: 'leftRunning', one: { id: taskId, kind: 'watch' }, ...(typeof timeoutMs === 'number' && timeoutMs > 0 && { lasts: timeoutMs }) })
       if (e.tool === 'TaskStop' && typeof task_id === 'string') report($, { is: 'over', id: task_id, how: 'stopped' })
       if (e.tool === TO_SESSION && done.deny === undefined && done.isError !== true && !NOT_THERE.test(done.text ?? '')) report($, { is: 'letter', way: 'out' })
+      // Claude Code says itself that a search which found nothing is no failure.
+      if (isTried('mishap') && COMMAND.test(e.tool) && done.isError === true && FAILED.test(done.text ?? '')) report($, { is: 'mishap' })
 
       return done
     } finally {
@@ -267,6 +338,7 @@ export const register: Register = on => {
       report($, { is: 'ends', how: e.reason })
       if (report($, { is: 'endedAt', at: await $.clock.now() }).line.isUnsure) void checkUsage($).catch(() => undefined)
       void recount($).catch(() => undefined)
+      void lookAtFill($).catch(() => undefined)
     } else report($, { is: 'agentEnded', id: e.agentId, how: HOW_CUT[e.reason] })
 
     return next(e)
@@ -277,9 +349,17 @@ export const register: Register = on => {
   // What the classic layout drew last stays in the terminal, so there he goes first.
   on('command.run', { command: ['exit', 'quit', 'tui'] }, ($, e, next) => (terminal.isClassic ? goFirst($, () => next(e)) : next(e)))
 
-  // Comes from his own drawing, on a right-click on him, and only ever says this one thing.
+  // Comes from his own drawing, and only ever says one of three things: he was right-clicked, he is on the screen, and somebody may
+  // have picked something else for him in another session, or he is to have something on that they made themselves and he hasn't got.
   on('ui.message', ($, e, next) => {
-    if (JSON.stringify(e.data) === '{"wardrobe":true}') void answerRightClick($).catch(() => undefined)
+    const handed = handOver(e.data)
+    if (handed !== undefined) return { props: handed }
+    const said = JSON.stringify(e.data)
+    if (said === '{"look":true}') {
+      void lookAtPicked($).catch(() => undefined)
+      return {}
+    }
+    if (said === '{"wardrobe":true}') void answerRightClick($).catch(() => undefined)
 
     return next(e)
   })
@@ -287,10 +367,9 @@ export const register: Register = on => {
   // The same for whoever would rather type, or whose terminal keeps right-clicks to itself.
   on('command.run', { command: 'clawd' }, async ($, e, next) => {
     if (!hasCommand) return next(e)
-    const isInClassic = terminal.isHere && !e.presentation.isFullscreen
-    const side = sideTyped(e.args)
-    if (side !== undefined) return { text: await answerSide($, side, isInClassic), isTextDisplayOnly: true }
-    const text = isInClassic ? await answerInClassic($, e.args) : undefined
+    const stand = standTyped(e.args)
+    if (stand !== undefined) return { text: await answerStand($, stand, e.presentation.isFullscreen), isTextDisplayOnly: true }
+    const text = !terminal.isHere ? undefined : e.presentation.isFullscreen ? await answerInFullscreen($, e.args) : await answerInClassic($, e.args)
     if (text !== undefined) return { text, isTextDisplayOnly: true }
     const isOpen = await openWardrobe($).catch(() => false)
 

@@ -4,6 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Change, Everyone, Picked, Unkept } from '../types'
 import { holds, isSame, keeper } from './keeper'
 import type { Access } from './keeper'
+import { lookAtPlaces, placedNow } from './places'
 import { isInSeason } from './schedule'
 import { dressOver, followSeason, lookAtSchedule, scheduledNow } from './timetable'
 import { everyoneFrom, favouritesFrom, isSameEveryone, NOBODY } from './wardrobe'
@@ -57,7 +58,7 @@ function heldSaved($: EngineInterface): Access<readonly Everyone[], Change> {
 }
 
 /**
- * Has everyone wear this from now on: here at once, and in the other sessions from their next message. While something
+ * Has everyone wear this from now on: here at once, and soon in the other sessions. While something
  * scheduled is on, it counts instead of that until it is over. `now` is what they wear until then, if not all of it is new.
  */
 export async function wearOn($: EngineInterface, everyone: Everyone, now = everyone): Promise<void> {
@@ -87,8 +88,12 @@ export async function favouritesNow($: EngineInterface): Promise<readonly Everyo
 export async function pickedNow($: EngineInterface): Promise<Picked> {
   return worn.now(heldWorn($))
 }
-/** What to draw everyone in: what is scheduled now, or else what was picked, or else what goes with the season. */
+/** What to draw everyone in: what was picked for this session or this folder, or else what they wear in all sessions. */
 export async function wornNow($: EngineInterface): Promise<Everyone> {
+  return (await placedNow($).catch(() => undefined)) ?? wornByAll($)
+}
+/** What they wear wherever nothing else was picked: what is scheduled now, or else what was picked, or else what goes with the season. */
+export async function wornByAll($: EngineInterface): Promise<Everyone> {
   const [scheduled, { isUnpicked, ...own }] = await Promise.all([scheduledNow($).catch(() => undefined), pickedNow($)])
   if (scheduled !== undefined || isUnpicked !== true) return scheduled ?? own
 
@@ -97,6 +102,6 @@ export async function wornNow($: EngineInterface): Promise<Everyone> {
 
 /** Takes over what was last picked, saved and scheduled, in this session or another. */
 export async function lookAgain($: EngineInterface): Promise<void> {
-  await Promise.all([worn.lookAgain(heldWorn($)), saved.lookAgain(heldSaved($)), lookAtSchedule($)].map(looking => looking.catch(() => undefined)))
+  await Promise.all([worn.lookAgain(heldWorn($)), saved.lookAgain(heldSaved($)), lookAtSchedule($), lookAtPlaces($)].map(looking => looking.catch(() => undefined)))
   await followSeason($, worn.known().now.isUnpicked === true)
 }

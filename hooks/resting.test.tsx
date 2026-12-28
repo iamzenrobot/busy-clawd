@@ -117,19 +117,22 @@ for (const surface of SURFACES) {
     const him = paced(await $.ui.mount(spot(surface)))
     await him.setMotionReduced(true)
     const ui = await $.ui.mount(wardrobe(surface))
-    await ui.press({ key: 'side-animations' })
-    await ui.press({ key: 'kind-spent' })
+    const press = async (side: string, key: string): Promise<void> => {
+      await ui.press({ key: `side-${side}` })
+      await ui.press({ key })
+    }
+    await press('animations', 'kind-spent')
     for (const only of surface === 'desktop' ? ['slump', 'nightcap', 'bar'] : ['slump', 'nightcap']) {
-      await ui.press({ key: `only-${only}-spent` })
+      await press('animations', `only-${only}-spent`)
       await clock.advance(50)
       await him.advance(1000)
       const still = await film(him, 90)
       expect([surface, only, still.size, seenAt([...still][0] ?? '')]).toEqual([surface, only, 1, only])
-      await ui.press({ key: 'movement-always' })
+      await press('settings', 'movement-always')
       // He types, sips or breathes, or the two at the bar have their round.
       expect([surface, only, (await film(him, surface === 'desktop' ? 700 : 300)).size > 3]).toEqual([surface, only, true])
       expect((await toldOf(him)).spent?.how).toBe(only)
-      await ui.press({ key: 'movement-system' })
+      await press('settings', 'movement-system')
       await film(him, 4)
       expect([surface, only, (await film(him, 60)).size]).toEqual([surface, only, 1])
     }

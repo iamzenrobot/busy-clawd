@@ -1,13 +1,14 @@
 import { arrive } from './arrivals'
 import { atTheBar } from './bar'
 import type { Act, Cut, Look, ScreenAct } from '../types'
-import { callDrops, compacting, gaveOut, goesOff, goodnight, leftOn, nightcap, NOTICED, ROUND, shaking, signal, signalRest, TRY, trying } from './cases'
+import { callDrops, compacting, facing, gaveOut, goesOff, goodnight, leftOn, nightcap, NOTICED, ROUND, shield, SHIELD_IS_UP, signal, signalRest, TRY, trying } from './cases'
 import type { LeftOn, Press } from './cases'
+import { BESIDE_HIM, FALLS, lettingGo } from './held'
 import { him, IDLES, isIn, turnedFace, turning } from './idles'
 import { attends, flying, heldPage, hisFace, holdsAt, isHolding, stage } from './mail'
 import type { Known, Place, Plane, Reading, Show, Staged } from './mail'
 import { miniLegs, ownHat, worn } from './minis'
-import { flopped, FULL_PAGE, napping, ON_BIG, ON_LAPTOP, ON_SMALL, onGiant, OVER_LID, zeds } from './nap'
+import { flopped, napping, ON_BIG, ON_LAPTOP, ON_SMALL, onGiant, OVER_LID, STILL_PAGE, zeds } from './nap'
 import type { Bed, Desk } from './nap'
 import { BLUE, body, CLAY, clicked, dressed, ease, eyes, GOLD, GRAY, GREEN, HAND, hand, HEIGHT, HELPER_WIDTH, INK, INSET, keys, LEFT, legs, LINE, miniEyes, MINT, MOST_HELPERS, paint, PALE, PAPER, pick, put, r, RED, stamp, stub, times, WIDTH, within } from './pixels'
 import type { Look as Eyes, Part } from './pixels'
@@ -17,8 +18,16 @@ import type { Daft } from './thoughts'
 import { tinyAt } from './tiny'
 import type { Tiny } from './tiny'
 import { clock } from './spent'
+import { swarmScreen } from './swarm'
+import type { Swarm } from './swarm'
 import type { Clock } from './spent'
+import { atLock, beside, blueprint, isTryingKey, padlock, redLine } from './trials'
+import type { Trying } from './trials'
 import { dress, sew } from './wardrobe'
+import { attendsTo, holdNote, standsWith, stick } from './note'
+import type { Note } from './note'
+import { looksAt, phone } from './phone'
+import { atMouse, isTypingAt, mouseRest, mouseScreen, movedTo } from './mouse'
 
 export { HEIGHT, HELPER_WIDTH, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './pixels'
 export type { Part } from './pixels'
@@ -30,7 +39,9 @@ export type Scene = Act | 'sleep' | 'nap' | 'flop' | 'bar'
 
 // ---- What the screens show ----
 
-type Screen = (x: number, y: number, w: number, h: number, t: number, crew: Crew, pause?: number) => void
+type Screen = (x: number, y: number, w: number, h: number, t: number, crew: Crew, pause?: number, way?: number, red?: Red) => void
+/** The commands on a terminal that failed, each by its round, and how far across the last one's red line has got, from 0 to 1. */
+type Red = { rounds: readonly number[]; by: number }
 
 const rowsIn = (h: number): number => Math.floor((h - 1) / 4)
 
@@ -102,11 +113,13 @@ const sweep = (x: number, y: number, w: number, by: number, before: () => void, 
   within(edge, y, x + w, y + 4, before)
 }
 
-/** What a screen can show: what he does there, or the page his face holds a key down on. */
-type Page = ScreenAct | 'zeds'
+/** What a screen can show: what he does there, a shield, or the page his face holds a key down on. The last two are being tried out: the plan that Claude makes, and a padlock. */
+export type Page = ScreenAct | 'shield' | 'zeds' | 'plan' | 'lock'
+/** The last line that the first command prints on a terminal. Each round has five more. */
+const LAST_LINE = 44
 const SCREENS: Record<ScreenAct, Screen> = {
   /** A terminal: a command is typed at the prompt, then its output prints line by line. */
-  command(x, y, w, h, t, _, pause) {
+  command(x, y, w, h, t, _, pause, __, red) {
     r(x, y, w, h, BLACK)
     const rows = rowsIn(h)
     const p = t % 60
@@ -125,6 +138,11 @@ const SCREENS: Record<ScreenAct, Screen> = {
       prompt(x + 2, top)
       const end = words(x + 6, top, Math.min(room - 7, typed), pick(COMMANDS, i / 5), PAPER, PAPER)
       if (isNow && (pause === undefined ? p < 26 || p % 6 < 3 : isLit(pause))) r(typed > 0 ? end + 1 : end, top - 1, 2, 3, TERM_GREEN)
+    })
+    // The last line of one that failed, wherever that has got to.
+    red?.rounds.forEach((round, i) => {
+      const j = rows - last + round * 5 + LAST_LINE
+      if (j >= 0 && j < rows) redLine(x, y + 2 + j * 4, w, i === red.rounds.length - 1 ? red.by : 1)
     })
   },
   /** A page filling with lines of writing. */
@@ -219,9 +237,10 @@ const SCREENS: Record<ScreenAct, Screen> = {
     r(x + 2, y + 1, w - 4, 2, PAPER)
     if (p < 30) r(x, y + 4, (w * p) / 30, 1, CLAY)
   },
-  /** A bar for every agent, those that aren't beside him too. In a very narrow window, a call with up to two instead. */
+  /** A bar for every agent, those that aren't beside him too. In a very narrow window, a call with up to two instead. And of a large workflow how many are done. */
   team(x, y, w, h, t, crew) {
-    const { helpers, room, most: allowed = MOST_HELPERS } = crew
+    const { helpers, room, most: allowed = MOST_HELPERS, swarm } = crew
+    if (swarm !== undefined) return swarmScreen(x, y, w, h, swarm, () => SCREENS.team(x, y, w, h, t, { ...crew, swarm: undefined }))
     if (helpers.length === 0) return blank(x, y, w, h, t)
     r(x, y, w, h, INK)
 
@@ -287,16 +306,18 @@ const SCREENS: Record<ScreenAct, Screen> = {
     })
   },
   stuck: signal,
+  /** The desktop of this computer, or what he has in his hand for it, whichever way it is this time. */
+  mouse: (x, y, w, h, t, _, __, way) => mouseScreen(x, y, w, h, t, way),
 }
 
-/** What a screen was last showing, and how far along it was. */
-export type Shown = { act: Page; t: number }
+/** What a screen was last showing, and how far along it was. `way` is which one it is of those with the mouse, a terminal may have red lines on it, and a shield comes down over what was there `before`. */
+export type Shown = { act: Page; t: number; way?: number | undefined; red?: Red; before?: Shown | undefined }
 /**
  * Where each screen can stop with nothing left half done, from `t` on: a command that has answered, a line written to its
  * end, a new line of code in, a page that is not scrolling or loading. He gets there before he does something else, and
  * carries on from there.
  */
-const RESTS: Record<ScreenAct, (t: number) => number> = {
+const RESTS: Record<ScreenAct, (t: number, way?: number) => number> = {
   command: t => Math.ceil(t / 60) * 60,
   reply: t => Math.max(t, t - (t % 12) + 8),
   code: t => Math.max(t, t - (t % 56) + 46) + (t % 56 > 52 ? 102 - (t % 56) : 0),
@@ -304,8 +325,12 @@ const RESTS: Record<ScreenAct, (t: number) => number> = {
   web: t => Math.max(t, t - (t % 60) + 30),
   team: t => t,
   stuck: signalRest,
+  mouse: mouseRest,
 }
-export const restOf = ({ act, t }: Shown): number => (act === 'zeds' ? t : RESTS[act](t))
+export const restOf = ({ act, t, way }: Shown): number => (act === 'shield' || act === 'zeds' || act === 'plan' || act === 'lock' ? t : RESTS[act](t, way))
+/** Which command on a terminal is the last, by its round. At rest there is only a prompt after it. And from when on its last line is there. */
+export const roundAt = (t: number, isAtRest: boolean): number => Math.floor(t / 60) - (isAtRest && t > 0 && t % 60 === 0 ? 1 : 0)
+export const printedAt = (round: number): number => round * 60 + 48
 /** Before anything has been written: a prompt waiting. */
 const blank = (x: number, y: number, w: number, h: number, t: number): void => {
   r(x, y, w, h, BLACK)
@@ -570,12 +595,15 @@ const COMPUTER_LIST: readonly [Computer, ...Computer[]] = [
       const { lift = 0, low } = pose
       const look = pose.hands === 'still' || pose.hands === 'try' ? 0 : pick([0, 1, 1, 0], Math.floor(pose.t / 9))
       desk.behind(pose.screen)
-      paint.lid = 32
+      Object.assign(paint, { lid: 32, isAside: true })
       body(10, 20 + down, 14)
-      delete paint.lid
+      Object.assign(paint, { lid: undefined, isAside: false })
       watch(15 + look, 24 + down, pose)
       desk.keys()
-      hand(2 + lift * 0.8, (tap === 0 ? 38 : 41) - lift * 2.6 + (low?.[0] ?? 0))
+      // The hand that has something in it leaves the typing to the other one.
+      const [x, y] = [2 + lift * 0.8, (tap === 0 && dressed.hold === undefined ? 38 : 41) - lift * 2.6 + (low?.[0] ?? 0)]
+      dressed.hold?.(x, y)
+      hand(x, y)
       hand(38, (tap === 1 ? 38 : 41) + (low?.[1] ?? 0))
     },
   ),
@@ -610,6 +638,44 @@ const stand = (look: Eyes, glance = 0, arms = 0, squash = 0): void => {
   stub(35, 36 - arms + squash, true)
   body(12, 28 + squash, 16 - squash)
   eyes(16 + glance, 32 + squash, look, 14)
+}
+
+// ---- How he gets up at once ----
+
+/** Which computer he gets up from, which way he had the mouse there, how far along his hands were, and what was on his screen. */
+type Left = { computer: number; mouse?: number | undefined; beat: number; shown?: Shown | undefined }
+/** He gets up where he is. `down` is how far down he was, if he was on his way somewhere, and `desk` is there if he was at one. */
+export type Rising = { down: number; desk?: Left }
+/** Frames that takes. */
+export const STANDS_UP = 10
+/** How far to the right of where he is at first he is at a computer: on another key, or with the pointer in his hand. */
+const movedAt = ({ computer, mouse, beat }: Left): number => (mouse !== undefined ? movedTo(mouse, computer, computerAt(computer).place.glass) : computer === HOPPER && isFromRight(beat) ? 8 : 0)
+/** Draws something further right, and further down behind the message box. */
+const shifted = (x: number, y: number, draw: () => void): void => {
+  const { origin, drop } = paint
+  Object.assign(paint, { origin: origin + x, drop: drop + y })
+  draw()
+  Object.assign(paint, { origin, drop })
+}
+/**
+ * He never goes out of sight for it: only his desk goes down behind the message box, quicker and quicker, and he comes off it and
+ * onto his feet. From high up he goes down with it until he is on the ground.
+ */
+const standsUp = ({ down, desk: left }: Rising, t: number, screen: (shown: Shown | undefined) => Pose['screen']): void => {
+  const togo = 1 - ease(t, 0, STANDS_UP)
+  // Out of sight he may have been already, so that goes quickest at first.
+  const under = down * (1 - t / STANDS_UP) ** 2
+  if (left === undefined) return shifted(0, under, () => stand('open'))
+  const { head, place, desk } = computerAt(left.computer)
+  const sinks = (HEIGHT - down) * (t / STANDS_UP) ** 2
+  // At the last three he sits behind his keyboard.
+  const isBehind = left.computer > HOPPER
+  shifted(0, down + sinks, () => {
+    desk.behind(screen(left.shown))
+    if (!isBehind) desk.keys()
+  })
+  shifted((place.middle - 24 + movedAt(left)) * togo, Math.min(0, head - 28 + sinks) + under, () => stand('open', 3 * togo))
+  if (isBehind) shifted(0, down + sinks, desk.keys)
 }
 
 // ---- How he celebrates ----
@@ -756,15 +822,19 @@ const helperAt = (left: number, helper: Helper, { color, worn: on }: Known, tiny
     else r(q, top + 2 + ey, 1, 2, INK)
   })
 }
+/** Whether he only sits there with his hands still, and looks at his screen or thinks. */
+export const isSitting = (scene: Scene): boolean => scene === 'think' || scene === 'pause' || scene === 'lost' || scene === 'shielded'
+/** Whether a scene has him at a computer, so that his eyes are turned toward it a little. */
+export const isAtComputer = (scene: Scene): boolean => isSitting(scene) || scene === 'nap' || isScreenAct(scene)
 export const isScreenAct = (scene: Scene): scene is ScreenAct => Object.hasOwn(SCREENS, scene)
 
 /** Which way he is passing the time, how far into it he is, in tenths of a second, and how much he is still at it, from 1 to 0. `free` is how far there was to wander when he began. */
 export type Idle = { which: number; t: number; into?: number; free?: number }
 /**
  * Every agent at work, how many of them there is room for beside him, and the most he may have there, if he is to have fewer.
- * `tiny` are the agents of those agents.
+ * `tiny` are the agents of those agents, and `swarm` is there while a workflow has more of them than fit.
  */
-export type Crew = { helpers: readonly Helper[]; room: number; most?: number; tiny?: readonly Tiny[] }
+export type Crew = { helpers: readonly Helper[]; room: number; most?: number; tiny?: readonly Tiny[]; swarm?: Swarm | undefined }
 /** Everyone who has a bar on his screen: each agent, and right after it those of its own. */
 const everyAgent = ({ helpers, tiny = [] }: Crew): readonly (Helper | Tiny)[] => {
   // One that is just getting a mini of its own is among those already.
@@ -776,6 +846,8 @@ const ALONE: Crew = { helpers: [], room: 0 }
 
 /** How long the clock has been ringing when he opens his eyes. */
 const WAKES_AT = 9
+/** When he lets go of what he holds, once he has dozed off on his feet. */
+const NODS_OFF = 2
 
 /** Where he is between one thing and the next. Left out, he is right in the middle of the one he is at. */
 export type Between = {
@@ -791,7 +863,7 @@ export type Between = {
   off?: number
   cap?: number
   cocoa?: number
-  /** The little terminal beside him, and the laptop he presses batches on. */
+  /** The little terminal or the monitor beside him, and the laptop he presses batches on. */
   leftOn?: LeftOn | undefined
   press?: Press | undefined
   /** The message he is at, which plays over it all, and the planes in the air. */
@@ -799,18 +871,24 @@ export type Between = {
   planes?: readonly Plane[]
   /** What silly thing he does instead of only thinking, how far into it he is, and how much he is still at it, from 1 to 0. */
   silly?: { which: number; t: number; into: number } | undefined
-  /** How far his head is turned as he shakes it, from -1 to 1. */
-  shake?: number | undefined
   /** What he has on. */
   outfit?: Look
-  /** How he is turning up, and how many frames into it he is. */
-  arriving?: { which: number; t: number } | undefined
+  /** How he is turning up, and how many frames into it he is, or into getting `up` where he is. */
+  arriving?: { which: number; t: number; up?: Rising } | undefined
   /** Which way he celebrates, or one there isn't if he only smiles. */
   cheer?: number
   /** Out of usage: what his clock says and how long it has been ringing, and what the two at the bar have on. */
   clock?: Clock | undefined
   rung?: number | undefined
   guests?: readonly [Look, Look]
+  /** The note on his forehead, while a loop or a reminder waits. */
+  note?: Note | undefined
+  /** A message from the person's phone: how far it is, and how far it has been put away for something else, from 0 to 1. */
+  phone?: { t: number; gone: number } | undefined
+  /** Which way he uses the mouse, if that has him sit differently. */
+  mouse?: number | undefined
+  /** What there is of whatever is being tried out. */
+  trying?: Trying | undefined
 }
 
 /**
@@ -827,11 +905,15 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
   const isBeside = ({ place, isHidden }: Helper): boolean => place <= room - 1 && isHidden !== true
   helpers.filter(isBeside).forEach(helper => helperAt(his - (helper.place + 1) * HELPER_WIDTH, helper, knownBy(crew, helper.id), (crew.tiny ?? []).filter(({ of }) => of === helper.id)))
   paint.origin = his + LEFT
+  if (between.trying !== undefined) beside(between.trying)
   paint.drop = down
   dress(between.outfit, between.cap)
+  const { note } = between
+  const [notes, noteAt] = [attendsTo(note), isAtComputer(scene) ? 10 : 8]
+  if (note !== undefined) stick(note, noteAt)
   /** A screen he is only looking at: at rest, with a cursor waiting. */
   const resting = (x: number, y: number, w: number, h: number, what: Shown | undefined): void =>
-    what === undefined ? blank(x, y, w, h, t) : what.act === 'zeds' ? zeds(x, y, w, h, what.t) : SCREENS[what.act](x, y, w, h, restOf(what), crew, t)
+    what === undefined ? blank(x, y, w, h, t) : what.act === 'shield' ? shield(x, y, w, h, scene === 'shielded' ? t : SHIELD_IS_UP, leaving, () => resting(x, y, w, h, what.before)) : what.act === 'zeds' ? zeds(x, y, w, h, what.t) : what.act === 'plan' ? blueprint(x, y, w, h, what.t) : what.act === 'lock' ? padlock(x, y, w, h, what.t) : SCREENS[what.act](x, y, w, h, restOf(what), crew, t, what.way, what.red)
   const covering = (now: Pose['screen']): Pose['screen'] => (x, y, w, h) => {
     if (cover === undefined) now(x, y, w, h)
     else {
@@ -855,9 +937,25 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
   // He glances across when the work of one beside him comes to nothing.
   const isCalled = helpers.some(helper => isCut(helper) && isBeside(helper) && isIn(helper.leaving ?? 0, ...NOTICED))
 
-  const thoughtAt = (beat: number, at: number, size: number): void => thought(computer === HOPPER && isFromRight(beat) ? 8 : 0, computerAt(computer).head, at, size)
+  const { place, desk } = computerAt(computer)
+  /** Him at his computer, or with the mouse or the pointer in his hand. */
+  const sits = (pose: Pose): void => {
+    if (between.mouse === undefined) return computerAt(computer).draw(pose)
+    const { screen, low = [0, 0] } = pose
+    atMouse(between.mouse, { computer, glass: place.glass, behind: () => desk.behind(screen), desk, low, watch: (left, y) => watch(left, y, pose) }, shown === undefined ? 0 : isScreenAct(scene) ? shown.t : restOf(shown))
+  }
+  /** How far to the right he is of where he is at first. */
+  const moved = (beat: number): number => movedAt({ computer, mouse: between.mouse, beat })
+  const thoughtAt = (beat: number, at: number, size: number): void => thought(moved(beat), computerAt(computer).head, at, size)
   const silly = between.silly && SILLIES[between.silly.which]
   const { t: into = 0, into: still = 1 } = between.silly ?? {}
+  /** How far he has let go of what he holds, if that takes both his hands. */
+  const free = (silly?.takesBoth?.(into) ?? 0) * still
+  /** The same at his computer, where he may take a letter in both hands as well. */
+  const letsGo = Math.max(free, staged?.both ?? 0)
+  const { lid: hisLid, drops, clock: clockAt } = computerAt(computer).bed(isFromRight(hisBeat ?? 0))
+  // Only as he sleeps there may be a clock beside him.
+  const sitsWithout = (draw: () => void): void => lettingGo(letsGo, clockAt < 0 ? BESIDE_HIM : drops, draw, hisLid === undefined ? undefined : [4, 41])
   /** How he is meanwhile, on the way back from it to looking where he otherwise would. */
   const daft = (ex: number, ey: number): Required<Daft> => {
     const { dip = 0, lean = 0, turned = 0, arms = [0, 0], feet = [0, 0], offKeys = 0, ex: x = ex, ey: y = ey, look = 'open' } = silly?.pose(into) ?? {}
@@ -866,70 +964,89 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
     return { dip: dip * still, lean: lean * still, turned: turned * still, arms: [arms[0] * still, arms[1] * still], feet, offKeys: offKeys * still, ex: back(ex, x), ey: back(ey, y), look: still < 0.5 ? 'open' : look }
   }
 
-  const no = between.shake === undefined ? undefined : shaking(between.shake, scene !== 'idle')
-  const refusing = no && { aside: false, ex: no.ex }
-  paint.lean = no?.lean ?? 0
-  if (scene === 'think' || scene === 'pause' || scene === 'lost') {
+  paint.lean = 0
+  const isNews = between.leftOn?.news !== undefined
+  // What he minds of whatever is being tried out: a padlock, your page, or a command that failed. The note goes before that.
+  const locked = shown?.act === 'lock' ? shown.t : undefined
+  const minds = notes !== undefined ? undefined : locked !== undefined && (scene === 'lost' || scene === 'think') ? atLock(locked) : between.trying?.minds
+  const minding = minds && { aside: false, ex: minds.ex, ey: minds.ey, look: minds.look }
+  /** Has him lower his head for that, and lift his arms, as he is drawn. */
+  const heeds = (draw: () => void): void => {
+    if (minds === undefined) return draw()
+    const { dip, raised } = paint
+    Object.assign(paint, { dip: dip + minds.dip, raised: [raised[0] + minds.arms, raised[1] + minds.arms] })
+    draw()
+    Object.assign(paint, { dip, raised })
+  }
+  if (notes !== undefined && !isAtComputer(scene)) standsWith(notes)
+  else if (isSitting(scene)) {
     const beat = hisBeat ?? 0
+    const stares = scene === 'shielded' ? facing(t, leaving) : undefined
     const { dip, lean, turned, arms, offKeys, ex, ey, look } = daft(0, 0)
     if (silly !== undefined) Object.assign(paint, { dip, lean, turned: Math.round(turned), raised: arms })
-    computerAt(computer).draw({
+    if (stares !== undefined) Object.assign(paint, { lean: stares.lean, shrug: stares.shrug })
+    const isPressing = locked !== undefined && scene === 'lost' && isTryingKey(locked)
+    sitsWithout(() => heeds(() => sits({
       t,
       beat,
       hands: 'still',
       // He sits turned a little toward his screen, so any further and an eye would be off his face.
       ...(silly !== undefined && { ex: Math.min(2, ex), ey, look, low: [14 * offKeys, 14 * offKeys] as const }),
       aside: isCalled,
-      isPressing: off > 0 && off < 0.4,
+      isPressing: isPressing || (off > 0 && off < 0.4),
       isThinking: scene === 'think',
       screen: covering((x, y, w, h) => resting(x, y, w, h, shown)),
-      ...refusing,
+      ...(stares && { ex: stares.ex, ey: stares.ey, look: stares.look }),
+      ...(notes && { ex: notes.isSquinting ? 1 : notes.ex, ey: notes.isSquinting ? (paint.isCoarse ? 0 : -2) : notes.ey, look: notes.look, low: [14 * notes.hands, 14 * notes.hands] as const }),
+      ...minding,
       ...(staged && attending(staged)),
-    })
-    Object.assign(paint, { dip: 0, turned: 0, raised: [0, 0] })
-    if (silly !== undefined) silly.draw(into, { x: computer === HOPPER && isFromRight(beat) ? 8 : 0, y: computerAt(computer).head, size: aloft, front: computerAt(computer).front, into: still, plain: t })
+    })))
+    Object.assign(paint, { dip: 0, turned: 0, raised: [0, 0], shrug: 0 })
+    if (silly !== undefined) silly.draw(into, { x: moved(beat), y: computerAt(computer).head, size: aloft, front: computerAt(computer).front, into: still, plain: t })
     else if (scene === 'think') thoughtAt(beat, t, aloft)
   } else if (isScreenAct(scene)) {
     const tries = scene === 'stuck' ? trying(t, shown?.t ?? t, leaving) : undefined
     paint.lean += tries?.lean ?? 0
     paint.shrug = tries?.shrug ?? 0
-    computerAt(computer).draw({
+    const isTyping = scene === 'mouse' && computer !== HOPPER && isTypingAt(shown?.way ?? 0, shown?.t ?? 0)
+    sitsWithout(() => heeds(() => sits({
       t,
-      beat: hisBeat ?? t,
-      hands: isResting ? 'still' : handsFor(scene),
+      beat: isTyping ? (shown?.t ?? 0) : (hisBeat ?? t),
+      hands: isResting ? 'still' : isTyping ? 'type' : handsFor(scene),
       isPressing: off > 0 && off < 0.4,
       ex: tries?.ex,
       look: tries?.look,
       aside: isCalled || (scene === 'team' && helpers.some(isBeside) && t % 70 > 44),
-      screen: covering((x, y, w, h) => SCREENS[scene](x, y, w, h, shown?.t ?? t, crew)),
-      ...refusing,
+      screen: covering((x, y, w, h) => (shown?.act === 'plan' ? blueprint(x, y, w, h, shown.t) : SCREENS[scene](x, y, w, h, shown?.t ?? t, crew, undefined, shown?.way, shown?.red))),
+      ...minding,
       ...(staged && attending(staged)),
-    })
+    })))
     paint.shrug = 0
   } else if (scene === 'ponder') {
     // On his feet with no computer yet, looking up at the thought and now and then away.
     const looks = t % 60 < 34 ? 2 : -1
     if (silly === undefined) {
-      him({ ex: looks, ey: -1 })
+      him(between.phone !== undefined ? looksAt(between.phone.t) : minds === undefined ? { ex: looks, ey: -1 } : { ex: minds.ex, ey: minds.ey, look: minds.look, squash: minds.dip, left: minds.arms, right: minds.arms })
       thought(0, 28, t, aloft)
     } else {
       const { dip, lean, turned, arms, feet, ex, ey, look } = daft(looks, -1)
       const pose = { squash: dip, lean, left: arms[0], right: arms[1], ex, ey, look, feet: [feet[0], feet[1], feet[0], feet[1]] as const }
-      if (Math.round(turned) === 0) him(pose)
-      else turning(turned, pose)
+      lettingGo(free, BESIDE_HIM, () => (Math.round(turned) === 0 ? him(pose) : turning(turned, pose)))
       silly.draw(into, { x: 0, y: 28, size: aloft, front: 16, into: still, plain: t })
     }
   } else if (scene === 'done') {
     ;(CHEER.turns[between.cheer ?? 0]?.draw ?? smiles)(t)
   } else if (scene === 'sleep') {
     const breath = t % 30 < 15 ? 0 : 1
-    legs(12, 44)
-    stub(8, 36)
-    stub(35, 36, true)
-    body(12, 28 + breath, 16 - breath)
-    // The clock wakes him, if it is his nightcap he sleeps in.
-    eyes(16, 32 + breath, (rung ?? 0) > WAKES_AT ? 'open' : 'shut', 14)
-    nightcap(28 + breath, between.cap ?? 0)
+    lettingGo(Math.min((t - NODS_OFF) / FALLS, aloft), BESIDE_HIM, () => {
+      legs(12, 44)
+      stub(8, 36)
+      stub(35, 36, true)
+      body(12, 28 + breath, 16 - breath)
+      // The clock wakes him, if it is his nightcap he sleeps in, and so does news.
+      eyes(isNews ? 19 : 16, 32 + breath, isNews || (rung ?? 0) > WAKES_AT ? 'open' : 'shut', 14)
+      nightcap(28 + breath, between.cap ?? 0)
+    })
     ;[0, 20, 40].forEach(offset => {
       const u = (t + offset) % 60
       const rows = u < 18 ? 3 : 4
@@ -938,20 +1055,23 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
     })
   } else if (scene === 'spent') goodnight(t, cap, cocoa, leaving, (rung ?? 0) > WAKES_AT)
   else if (scene === 'nap') {
-    const page = shown?.act === 'zeds' ? shown.t : FULL_PAGE
+    const page = shown?.act === 'zeds' ? shown.t : STILL_PAGE
     const { bed, desk, place } = computerAt(computer)
     napping(bed(isFromRight(hisBeat ?? 0)), desk, place.glass[0], covering((x, y, w, h) => zeds(x, y, w, h, page)), { t, rung, leaving }, between.clock)
   } else if (scene === 'flop') flopped({ t, rung, leaving })
   else if (scene === 'bar') atTheBar({ t, rung, leaving }, guests, between.clock)
-  else if (between.arriving !== undefined) arrive(between.arriving.which, between.arriving.t)
+  else if (between.arriving?.up !== undefined) {
+    // What was on his screen goes down as it was, in the middle of a line or not.
+    standsUp(between.arriving.up, between.arriving.t, left => (x, y, w, h) => (left === undefined || left.act === 'zeds' || left.act === 'plan' || left.act === 'lock' || left.act === 'shield' ? resting(x, y, w, h, left) : SCREENS[left.act](x, y, w, h, left.t, crew, undefined, left.way, left.red)))
+  } else if (between.arriving !== undefined) arrive(between.arriving.which, between.arriving.t)
   else if (scene === 'compact') compacting(between.press ?? { n: Math.floor(t / ROUND), p: t % ROUND, up: 1, sat: 1 }, batchLine, isCalled)
   else {
     // Standing about, or passing the time with one of his idles.
     const passing = idle === undefined ? undefined : IDLES[idle.which]
-    // He looks across at a helper whose work comes to nothing, and at the command he left running once it is over.
+    // He looks across at a helper whose work comes to nothing, and at what he left running once it is over or has news.
     const { over, how } = between.leftOn ?? {}
     const isGlad = over !== undefined && over > 5 && how === 'completed'
-    if (passing === undefined || idle === undefined) stand(isGlad ? 'happy' : 'open', no !== undefined ? no.ex + no.lean : isCalled ? -3 : isGlad ? 1 : over !== undefined ? 3 : 0)
+    if (passing === undefined || idle === undefined) stand(isGlad ? 'happy' : 'open', isCalled ? -3 : isGlad ? 1 : over !== undefined || isNews ? 3 : 0)
     else {
       paint.into = idle.into ?? 1
       // In a window that has become narrower there is less of it.
@@ -963,7 +1083,9 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
   // Over a letter that takes him long.
   if (staged?.thought !== undefined) thoughtAt(hisBeat ?? 0, staged.thought.t, staged.thought.size)
   sew()
+  if (note !== undefined) holdNote(note, noteAt)
   if (between.leftOn !== undefined) leftOn(between.leftOn)
+  if (between.phone !== undefined) phone(between.phone.t, between.phone.gone)
   // In front of the little terminal, as it is of his monitor. At his computer and at the bar it is drawn with the rest.
   if (between.clock !== undefined && (scene === 'flop' || scene === 'spent' || scene === 'sleep')) clock(between.clock)
   staged?.front?.()

@@ -1,5 +1,6 @@
 import type { Look } from '../types'
-import { ACCESSORIES, CLOTHES, HATS, lineAround, lined, picture, sleeve, smallYearBand, YEAR } from './costumes'
+import { ACCESSORIES, CLOTHES, HATS, inksOf, lineAround, lined, picture, pictureIn, sleeve, smallYearBand, SUITS, WHITISH, YEAR } from './costumes'
+import type { Suit } from './costumes'
 import { BLUE, CLAY, drawnBy, dressed, GOLD, LINE, onMini, paint, PAPER, put, r, RED, within } from './pixels'
 
 /**
@@ -47,8 +48,16 @@ const SMALL_HATS: Readonly<Record<string, Small>> = {
 const SUIT = clothes('nnnWWWWWWnnn', 'nnnnWrrWnnnn', 'nnnnnrrnnnnn', 'nnnnnrrnnnnn', 'nnnnnnnnnnnn', 'nnnnnnnnnnnn')
 const OPEN_SUIT = clothes('nnnWWWWWWnnn', 'nnnnWWWWnnnn', 'nnnnnWWnnnnn', 'nnnnnnnnnnnn', 'nnnnnnnnnnnn', 'nnnnnnnnnnnn')
 const SMALL_SLEEVES = { suit: sleeve('n') }
+/** One of the suits for the office, with a tie as broad as there is room for: that and the shirt are what tells it from the next. */
+const officeSuit = (suit: Suit): Small => {
+  const rows = ['jjlWWttWWljj', 'jjllWttWlljj', 'jjjlWttWljjj', 'jjjjlttljjjj', 'jjjjjlljjjjj', 'jjjjjjjjjjjj']
+  const [tied, open] = [pictureIn(rows, inksOf(suit)), pictureIn(rows, inksOf(suit, true))]
+
+  return (x, top) => (dressed.isTied === true ? open : tied)(x, top + COLLAR)
+}
 const SMALL_CLOTHES: Readonly<Record<string, Small>> = {
   suit: (x, top) => (dressed.isTied === true ? OPEN_SUIT : SUIT)(x, top),
+  ...Object.fromEntries(Object.entries(SUITS).map(([id, suit]) => [id, officeSuit(suit)])),
   hivis: clothes('LLyLxxxxLyLL', 'LLyLLLLLLyLL', 'yyyyyyyyyyyy', 'LLyLLLLLLyLL', 'LLyLLLLLLyLL', 'LLyLLLLLLyLL'),
   sheriff: clothes('TTThhhhTToTT', 'TTThhhhToooT', 'TTThhhhToToT', 'TTThhhhTTTTT', 'TTThhhhTTTTT', 'TTThhhhTTTTT'),
   hawaii: clothes('qqqqxxxxqqqq', 'qWqqqqqqqoqq', 'qqqqoqqqqqqq', 'qqqqqqqWqqqq', 'qqqqqqqqqqqq', 'qqWqqqqqqoqq'),
@@ -57,8 +66,20 @@ const SMALL_CLOTHES: Readonly<Record<string, Small>> = {
   football: clothes('uuuuxxxxuuuu', 'uuuWuWWWuuuu', 'uuuWuWuWuuuu', 'uuuWuWWWuuuu', 'uuuuuuuuuuuu', 'uuuuuuuuuuuu'),
   pyjamas: clothes(...Array<string>(6).fill('bpbpbppbpbpb')),
 }
+/** A helmet drawn coarsely, only a dome with a rim. It ends where a character does, right above its eyes. */
+const helmet = (x: number, top: number, color: string): void => {
+  r(x + 2, top - 5, 8, 2, color)
+  r(x, top - 3, 12, 6, color)
+}
 /** Drawn coarsely it is three characters wide, and those with more to them than that have a picture of their own again. */
 const COARSE_HATS: Readonly<Record<string, Small>> = {
+  helmet: (x, top) => helmet(x, top, '#f9d74c'),
+  foreman: (x, top) => helmet(x, top, WHITISH),
+  welder: (x, top) => {
+    // The glass is all of the mask there is room for, and only above its eyes. A helmet with straight sides leaves two colors to a character.
+    r(x, top - 5, 12, 4, '#f9d74c')
+    r(x, top - 1, 12, 4, '#62b96c')
+  },
   year: (x, top) => {
     ;[0, 8].forEach(q => r(x + q, top - 11, 4, 6, GOLD))
     r(x, top - 5, 12, 6, '#4d5162')

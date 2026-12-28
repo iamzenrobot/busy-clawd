@@ -1,5 +1,6 @@
 import type { Entry, Everyone, Skipped, Step, Timetable, When } from '../types'
 import { CREWS } from './crews'
+import { isOwn } from './format'
 import { everyoneFrom } from './wardrobe'
 
 /**
@@ -233,7 +234,7 @@ const entryFrom = (kept: unknown): Entry[] => {
       id,
       isOn: isOn !== false,
       everyone: everyoneFrom(team ?? everyone),
-      ...(team !== undefined && { crew: crew as string }),
+      ...((team !== undefined || (typeof crew === 'string' && isOwn(crew))) && { crew: crew as string }),
       from,
       to,
       days: weekdays,

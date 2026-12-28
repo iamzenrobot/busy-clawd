@@ -5,6 +5,8 @@ import { holds, keeper } from './keeper'
 import type { Access } from './keeper'
 import { chosenFrom } from './repertoire'
 import type { Chosen } from './repertoire'
+import { isTrying } from './trials'
+import type { Trial } from './trials'
 
 /**
  * Which of the things he can do are ticked, which is picked in his wardrobe. Only what differs from how he comes is kept, so
@@ -29,6 +31,8 @@ function held($: EngineInterface): Access<Chosen, Ticking> {
 
 /** What is ticked, as far as he knows by now, for where nothing can be waited for. */
 export const chosenHere = (): Chosen => kept.known().now
+/** Whether something that is being tried out is ticked. Until it is, nothing is looked at for it. */
+export const isTried = (id: Trial): boolean => isTrying(id, chosenHere())
 /** The same for a drawing, which waits for the store the first time. */
 export async function chosenNow($: EngineInterface): Promise<Chosen> {
   return kept.now(held($))

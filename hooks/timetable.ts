@@ -127,7 +127,7 @@ export async function scheduleNow($: EngineInterface): Promise<{ table: Timetabl
 export async function lookAtSchedule($: EngineInterface): Promise<void> {
   await kept.lookAgain(held($))
 }
-/** Does something to the schedule: here at once, and in the other sessions from their next message or look at the clock. */
+/** Does something to the schedule: here at once, and soon in the other sessions. */
 export async function plan($: EngineInterface, step: Step): Promise<void> {
   await tableNow($)
   await kept.keep(held($), step)

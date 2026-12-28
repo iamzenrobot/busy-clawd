@@ -145,12 +145,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     [['undress-all'], NOBODY],
     // The hat is on, so its card takes it off.
     [['tab-hat', 'hat-santa'], NOBODY],
-    [['tab-hat', 'hat-crown'], him({ hat: 'crown' })],
+    [['tab-hat', 'pack-basic', 'hat-crown'], him({ hat: 'crown' })],
     // It was never picked, so it doesn't stay with what is.
-    [['tab-clothes', 'clothes-suit'], him({ clothes: 'suit' })],
-    [['who-2', 'tab-hat', 'hat-crown'], { him: {}, minis: [{}, { hat: 'crown' }, {}, {}, {}] }],
-    [['tab-crews', 'for-minis', 'crew-pirates'], { him: {}, minis: PIRATES.minis }],
-    [['tab-crews', 'crew-pirates'], PIRATES],
+    [['tab-clothes', 'pack-basic', 'clothes-suit'], him({ clothes: 'suit' })],
+    [['who-2', 'tab-hat', 'pack-basic', 'hat-crown'], { him: {}, minis: [{}, { hat: 'crown' }, {}, {}, {}] }],
+    // One of the minis alone, in what the first of the pirates has on.
+    [['tab-crews', 'pack-basic', 'who-2', 'set-pirates-0'], { him: {}, minis: [{}, PIRATES.minis[0], {}, {}, {}] }],
+    [['tab-crews', 'pack-basic', 'crew-pirates'], PIRATES],
     // One who has such a hat of his own keeps that.
     [['tab-crews', 'crew-workshop'], crew('workshop')],
   ] as const) {
@@ -158,7 +159,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const now = engine(on, MIDDLE)
       const { wears: worn, ends } = await begins($, now)
       const ui = await $.ui.mount(pane(surface))
-      await ui.press({ key: 'tab-hat' })
+      for (const key of ['tab-hat', 'pack-extra']) await ui.press({ key })
       // He is shown in it, as in any other.
       const label = String((await ui.find({ key: 'hat-santa' }))?.props.label)
       expect(label).toBe(surface === 'desktop' ? 'Santa hat, on now' : 'Santa hat (on)')

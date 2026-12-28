@@ -11,10 +11,9 @@ export const SPENT: Kind = {
   title: 'Out of usage',
   when: 'While your account has no usage left',
   turns: [
-    // Each has a moment at which nothing moves, for its picture in the window.
-    { id: 'slump', name: 'Asleep on his keyboard', still: 62 },
-    { id: 'nightcap', name: 'Nightcap and cocoa', still: 20 },
-    { id: 'bar', name: 'At the bar', isExtra: true, still: 116, isInApp: true },
+    { id: 'slump', name: 'Asleep on his keyboard' },
+    { id: 'nightcap', name: 'Nightcap and cocoa' },
+    { id: 'bar', name: 'At the bar', isExtra: true, isInApp: true },
   ],
 }
 

@@ -212,7 +212,7 @@ export type Place = {
 const placeAt = (place: Place, isRight: boolean): Place => (isRight ? { ...place, middle: place.middle + 8, side: [37, place.side[1]] } : place)
 
 /** How he sits while it plays, what is on the glass, what is in front of it all, and how much of a thought there is over his head. */
-export type Staged = { thought?: { t: number; size: number }; ex: number; ey: number; isAside: boolean; look?: Look | undefined; lift: number; low: readonly [number, number]; screen?: () => void; front?: () => void }
+export type Staged = { thought?: { t: number; size: number }; both?: number; ex: number; ey: number; isAside: boolean; look?: Look | undefined; lift: number; low: readonly [number, number]; screen?: () => void; front?: () => void }
 const OUT_OF_SIGHT = HEIGHT
 
 // ---- A letter ----
@@ -548,12 +548,14 @@ const isTaken = ({ u, read, g, away }: Moment, place: Place): Staged => {
   const fetches = OUT_OF_SIGHT * ease(u, 1.6, 3.4)
   const left = u < 3.4 ? fetches : towards(hands[0], [at - 2, y + 3], 1 - ease(u, PUSHED, PUSHED + 2.5))
   const right = u < 3.4 ? fetches : towards(hands[1], [Math.min(at, lx + 2) + 13, y + 3], 1 - ease(u, 6, 8.4))
+  const both = (ease(u, 0, 3.4) - ease(u, PUSHED + 1, PUSHED + 4)) * (1 - goesAway(away).returns)
 
   return {
     ...watching(u, 5.4, g),
     ey: isIn(u, 3.6, 5.4) ? 1 : 0,
     thought: thoughtOf(read, g, away),
     low: [lowOf(letsGo(left, away)), lowOf(letsGo(right, away))],
+    both,
     screen: () => {
       r(gx, gy, gw, gh, WALL)
       other(glass, {
@@ -598,6 +600,7 @@ const leansOut = ({ u, read, g, away }: Moment, place: Place): Staged => {
   const wide = 15 + 2 * open
   const takes = ease(u, POPS - 2.5, POPS)
   const [left, right] = g >= TUCKED ? [comesUp(g), comesUp(g)] : [towards(hands[0], [at - 2, y + 2], takes), towards(hands[1], [at + wide - 2, y + 2], takes)]
+  const both = (ease(u, POPS - 4, POPS - 0.6) - ease(g, TUCKED, TUCKED + 3)) * (1 - goesAway(away).returns)
   const stub = Math.min(gy + gh - 6, pass[1] + 1)
   // From him to what is in his lap, along that, and up to him again.
   const starts = ease(u, POPS + 0.5, POPS + 1.5) * (1 - up) * (1 - ease(g, 0, 1))
@@ -610,6 +613,7 @@ const leansOut = ({ u, read, g, away }: Moment, place: Place): Staged => {
     lift: 0,
     thought: thoughtOf(read, g, away),
     low: [lowOf(letsGo(left, away)), lowOf(letsGo(right, away))],
+    both,
     screen: () => {
       r(gx, gy, gw, gh, WALL)
       other(glass, {

@@ -5,6 +5,7 @@ import type { Doing } from '../types'
 import { chosenHere } from './choices'
 import { comeOrGo } from './classic'
 import { keepTo, waitFor } from './clock'
+import { dialsHere } from './dialled'
 import { actOf, AT_FIRST, doingOf, hear, isBusy, waitsOf, wasStopped } from './mind'
 import type { Mind } from './mind'
 import type { News } from './news'
@@ -25,7 +26,7 @@ const crew = atom({ plugin: 'busy-clawd', key: 'crew' } as const, START)
 /** Takes in what has happened, when there is nothing to tell him yet. */
 export function learn($: EngineInterface, news: News): Mind {
   const was = mind
-  mind = hear(was, news, { chosen: chosenHere(), random: Math.random })
+  mind = hear(was, news, { chosen: chosenHere(), dials: dialsHere(), random: Math.random, isInTerminal: terminal.isHere })
   if (mind === was) return mind
   if (waitsOf(mind).some((waits, i) => waits !== waitsOf(was)[i])) keepTo($, waitsOf(mind), then => void report($, then))
   // `usage.ts` finds out whether there is any, but he may know better: something got through, or someone has written.
@@ -47,6 +48,8 @@ const TELLS: Readonly<Record<News['is'], 'told' | 'quiet' | 'anew' | 'again'>> =
   begins: 'anew',
   ends: 'anew',
   endedAt: 'quiet',
+  flagged: 'quiet',
+  waitsForYou: 'told',
   toldNo: 'quiet',
   startsOver: 'told',
   reloaded: 'told',
@@ -61,6 +64,7 @@ const TELLS: Readonly<Record<News['is'], 'told' | 'quiet' | 'anew' | 'again'>> =
   compacts: 'told',
   compacted: 'told',
   word: 'told',
+  takesLong: 'quiet',
   // ---- Getting through ----
   triesAgain: 'quiet',
   stuck: 'told',
@@ -71,6 +75,7 @@ const TELLS: Readonly<Record<News['is'], 'told' | 'quiet' | 'anew' | 'again'>> =
   // ---- His agents ----
   agentBegan: 'told',
   agentEnded: 'told',
+  inSwarm: 'told',
   startsAgents: 'quiet',
   placed: 'told',
   counted: 'told',
@@ -85,6 +90,13 @@ const TELLS: Readonly<Record<News['is'], 'told' | 'quiet' | 'anew' | 'again'>> =
   listed: 'told',
   over: 'told',
   forgotten: 'told',
+  // ---- What waits for its time ----
+  planned: 'told',
+  // ---- What is being tried out ----
+  fills: 'told',
+  page: 'quiet',
+  mishap: 'quiet',
+  planMode: 'told',
 }
 /** Takes in what has happened, and tells him if that is news to him. */
 export function report($: EngineInterface, news: News): Mind {

@@ -3,6 +3,7 @@ import type { Elements, EngineInterface } from 'claude-code'
 
 import type { Draft, Entry, Everyone, When } from '../types'
 import { CREWS } from './crews'
+import { asYours, yoursFirst } from './stall'
 import { CLAY } from './pixels'
 import { clockOf, dateAt, DAY_END, DAYS, fromText, HOURS, laterFrom, laterTo, MONTHS, MOST_ENTRIES, movedDates, untilText, WEEK, WEEKDAYS, weekdayOf, whenText, HERE } from './schedule'
 import { terminal } from './terminal'
@@ -231,7 +232,7 @@ function looksOf($: EngineInterface, everyone: Everyone, favourites: readonly Ev
     cards: [
       card('now', 'As they are now', { everyone }),
       ...favourites.map((one, i) => card(`saved-${i}`, `★ ${named(one)}`, { everyone: one })),
-      ...Object.entries(CREWS).map(([crew, { name, him, minis }]) => card(crew, name, { everyone: { him, minis }, crew })),
+      ...yoursFirst(Object.entries(CREWS)).map(([crew, { name, him, minis }]) => card(crew, asYours(crew, name), { everyone: { him, minis }, crew })),
     ],
     cancel: { key: 'plan-cancel', label: 'Cancel', press: async () => stopPicking($) },
   }

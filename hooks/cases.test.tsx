@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import type { Act, Cut, Doing, Shell } from '../types'
 import { ROUND } from './cases'
-import { begin, betweenOf, dropOf, FINISH, hear, idleOf, isMoving, isSittingStill, move, PAUSE_FOR, stillOf, tick, timeOf } from './motion'
+import { begin, betweenOf, dropOf, FINISH, hear, idleOf, isMoving, isSittingStill, move, stillOf, tick, timeOf } from './motion'
 import type { Live } from './motion'
 import { test } from './patient'
 import { register } from './register'
@@ -12,6 +12,9 @@ import { COMPUTERS, frame, HEIGHT, HELPER_WIDTH, MOST_HELPERS, WIDTH } from './s
 import type { Helper, Part, Scene } from './scenes'
 
 const [CLAY, RED, BLUE, GRAY, GREEN, GOLD, LINE, DARK] = ['#d97757', '#c8323c', '#6aabf1', '#7f958a', '#5fd38a', '#f2bd4b', '#9aa8a0', '#1f1e1d'] as const
+
+/** How long he waits at his desk after an interruption before he gets up, in tenths of a second. */
+const PAUSE_FOR = 300
 
 // ---- What he looks like ----
 
@@ -70,7 +73,7 @@ test('every frame of these cases stays inside his space and small enough to draw
     for (const scene of ['stuck', 'lost', 'spent', 'sleep'] as const) {
       for (let t = 0; t < 500; t += 1.5) {
         for (const by of [0.3, 0.8, 1]) {
-          const between = { off: scene === 'spent' ? 0 : 1 - by, cap: by, cocoa: by, leaving: 1 - by, leftOn: { t, drop: 26 * (1 - by), how: 'running' as const } }
+          const between = { off: scene === 'spent' ? 0 : 1 - by, cap: by, cocoa: by, leaving: 1 - by, leftOn: { what: t % 2 === 0 ? ('watch' as const) : ('command' as const), t, drop: 26 * (1 - by), how: 'running' as const } }
           const parts = frame(scene, t, computer, { act: 'stuck', t }, undefined, 0, undefined, false, between)
           expect([scene, t, by, parts.length < 150, isInside(parts, WIDTH)]).toEqual([scene, t, by, true, true])
         }
@@ -1205,11 +1208,12 @@ test('all of it is really drawn on the message box, moving or not', async ($, on
     props: { maxColumns: 12, floatRows: 14, floatColumns: 150, isWorking: false, view: {} },
     surface: 'desktop',
   })
+  const drawn = async (): Promise<unknown[]> => (await ui.findAll({ type: 'Box', in: 'clawd-0' })).map(box => (box as { props?: { backgroundColor?: unknown } }).props?.backgroundColor)
   const colors = async (): Promise<unknown[]> => {
     // The kit doesn't draw him again by itself while a reply is on its way.
     await ui.redraw()
     for (let i = 0; i < 40; i++) await ui.advance(100)
-    return (await ui.findAll({ type: 'Box', in: 'clawd-0' })).map(box => (box as { props?: { backgroundColor?: unknown } }).props?.backgroundColor)
+    return drawn()
   }
   const number = async (color: string): Promise<number> => (await colors()).filter(other => other === color).length
   const ways = new Set<string | undefined>()
@@ -1228,7 +1232,13 @@ test('all of it is really drawn on the message box, moving or not', async ($, on
     const how = last()?.spent?.how
     ways.add(how)
     const isCapped = how === 'nightcap'
-    expect([isReduced, how, now.filter(color => color === BLUE).length, now.includes(GREEN), now.filter(color => color === DARK).length > 20]).toEqual([isReduced, how, isCapped ? 4 : 0, isCapped, !isCapped])
+    // A page fills and makes way for the next within a second and a half, so it is looked at for longer than that.
+    let letters = 0
+    for (let i = 0; i < 20 && !isCapped; i++) {
+      await ui.advance(100)
+      letters = Math.max(letters, (await drawn()).filter(color => color === DARK).length)
+    }
+    expect([isReduced, how, now.filter(color => color === BLUE).length, now.includes(GREEN), letters > 20]).toEqual([isReduced, how, isCapped ? 4 : 0, isCapped, !isCapped])
     await clock.advance(60_000)
   }
   expect([...ways].sort()).toEqual(['nightcap', 'slump'])

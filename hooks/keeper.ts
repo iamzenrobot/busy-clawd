@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 /**
  * The one way in which anything that was picked is kept, whatever it is:
  *
- * - It counts here at once, and in the other sessions from their next message.
+ * - It counts here at once, in the other sessions as soon as he can be seen there, and from their next message at the latest.
  * - A session has it in `$.state`, so that whatever is drawn by it is drawn again, and all of them share it in `$.store`, which
  *   may be slow, or out of order. Nothing waits for that, but for the first time that he is drawn.
  * - What the store can't take yet goes on counting here, also after `/clear` and a reload. Every message tries again, and as soon
@@ -179,7 +179,7 @@ export const keeper = <T, Step = T>({ from, merge, until = from(undefined) }: { 
 
       return known.now
     },
-    /** Does this to it from now on: here at once, and in the other sessions from their next message. */
+    /** Does this to it from now on: here at once, and soon in the other sessions. */
     keep: async (at: At, step: Step): Promise<void> => {
       await (recalling ??= recall(at))
       put(known.kept, [...known.steps, step])
