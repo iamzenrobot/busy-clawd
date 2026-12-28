@@ -377,9 +377,9 @@ export const handsRest = (scene: Scene, computer: number, beat: number): number 
 
   return isFromRight(p + 2) ? 8 : 0
 }
-/** His eyes at a computer. They lift toward the bubble while he thinks. */
+/** His eyes at a computer. They lift toward the bubble while he thinks. Turned to his screen already, any further that way and one would be off his face. */
 const watch = (left: number, y: number, pose: Pose): void => {
-  const [across, down] = [left + paint.lean + (pose.aside ? -3 : (pose.ex ?? 0)), y + Math.round(paint.dip) + (pose.ey ?? 0) - (pose.isThinking === true ? 1 : 0)]
+  const [across, down] = [left + paint.lean + (pose.aside ? Math.min(2, paint.toMinis) : (pose.ex ?? 0)), y + Math.round(paint.dip) + (pose.ey ?? 0) - (pose.isThinking === true ? 1 : 0)]
   if (paint.turned === 0) eyes(across, down, pose.look ?? 'open')
   else turnedFace(paint.head[0], Math.round(across), Math.round(down), 12)
 }
@@ -832,9 +832,9 @@ export const isScreenAct = (scene: Scene): scene is ScreenAct => Object.hasOwn(S
 export type Idle = { which: number; t: number; into?: number; free?: number }
 /**
  * Every agent at work, how many of them there is room for beside him, and the most he may have there, if he is to have fewer.
- * `tiny` are the agents of those agents, and `swarm` is there while a workflow has more of them than fit.
+ * They are to his left unless they are `isOnRight`. `tiny` are the agents of those agents, and `swarm` is there while a workflow has more of them than fit.
  */
-export type Crew = { helpers: readonly Helper[]; room: number; most?: number; tiny?: readonly Tiny[]; swarm?: Swarm | undefined }
+export type Crew = { helpers: readonly Helper[]; room: number; isOnRight?: boolean | undefined; most?: number; tiny?: readonly Tiny[]; swarm?: Swarm | undefined }
 /** Everyone who has a bar on his screen: each agent, and right after it those of its own. */
 const everyAgent = ({ helpers, tiny = [] }: Crew): readonly (Helper | Tiny)[] => {
   // One that is just getting a mini of its own is among those already.
@@ -899,11 +899,12 @@ export type Between = {
 export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, crew: Crew = ALONE, down = 0, idle?: Idle, isBlinking = false, between: Between = {}): Part[] => {
   paint.isBlinking = isBlinking
   paint.parts = []
-  const { helpers, room } = crew
+  const { helpers, room, isOnRight = false } = crew
   const { cover, aloft = 1, isResting = false, leaving = 0, off = 0, cap = 1, cocoa = 1, show, planes = [], rung, guests = [{}, {}] } = between
-  const his = room * HELPER_WIDTH
+  const his = isOnRight ? 0 : room * HELPER_WIDTH
+  paint.toMinis = isOnRight ? 3 : -3
   const isBeside = ({ place, isHidden }: Helper): boolean => place <= room - 1 && isHidden !== true
-  helpers.filter(isBeside).forEach(helper => helperAt(his - (helper.place + 1) * HELPER_WIDTH, helper, knownBy(crew, helper.id), (crew.tiny ?? []).filter(({ of }) => of === helper.id)))
+  helpers.filter(isBeside).forEach(helper => helperAt(isOnRight ? WIDTH + helper.place * HELPER_WIDTH : his - (helper.place + 1) * HELPER_WIDTH, helper, knownBy(crew, helper.id), (crew.tiny ?? []).filter(({ of }) => of === helper.id)))
   paint.origin = his + LEFT
   if (between.trying !== undefined) beside(between.trying)
   paint.drop = down
@@ -1071,7 +1072,7 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
     // He looks across at a helper whose work comes to nothing, and at what he left running once it is over or has news.
     const { over, how } = between.leftOn ?? {}
     const isGlad = over !== undefined && over > 5 && how === 'completed'
-    if (passing === undefined || idle === undefined) stand(isGlad ? 'happy' : 'open', isCalled ? -3 : isGlad ? 1 : over !== undefined || isNews ? 3 : 0)
+    if (passing === undefined || idle === undefined) stand(isGlad ? 'happy' : 'open', isCalled ? paint.toMinis : isGlad ? 1 : over !== undefined || isNews ? 3 : 0)
     else {
       paint.into = idle.into ?? 1
       // In a window that has become narrower there is less of it.
@@ -1091,7 +1092,7 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
   staged?.front?.()
   if (planes.length > 0) {
     paint.origin = paint.drop = 0
-    within(0, 0, his + WIDTH, HEIGHT, () => planes.forEach(plane => flying(plane, plane.place ?? helpers.find(({ id }) => id === plane.to)?.place ?? 0, room)))
+    within(0, 0, room * HELPER_WIDTH + WIDTH, HEIGHT, () => planes.forEach(plane => flying(plane, plane.place ?? helpers.find(({ id }) => id === plane.to)?.place ?? 0, room, isOnRight)))
   }
 
   return paint.parts

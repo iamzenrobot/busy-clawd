@@ -50,13 +50,14 @@ type Window = { left: number; top: number; right: number; bottom: number }
  * hands are `isAside` behind a laptop: down at its sides, and not at the end of his arms. `isLetGo` is
  * there while he is drawn without what he holds.
  */
-export const paint: { parts: Part[]; origin: number; drop: number; isBlinking: boolean; window?: Window | undefined; into: number; lean: number; shrug: number; raised: readonly [left: number, right: number]; dip: number; turned: number; head: readonly [number, number]; arms: readonly [left: readonly [number, number], right: readonly [number, number]]; lid?: number | undefined; fit?: readonly [number, number] | undefined; isCoarse: boolean; isCoarsest: boolean; wider: number; sunk?: readonly [collar: number, down: number] | undefined; isAside?: boolean; isLetGo?: boolean } = {
+export const paint: { parts: Part[]; origin: number; drop: number; isBlinking: boolean; window?: Window | undefined; into: number; lean: number; toMinis: number; shrug: number; raised: readonly [left: number, right: number]; dip: number; turned: number; head: readonly [number, number]; arms: readonly [left: readonly [number, number], right: readonly [number, number]]; lid?: number | undefined; fit?: readonly [number, number] | undefined; isCoarse: boolean; isCoarsest: boolean; wider: number; sunk?: readonly [collar: number, down: number] | undefined; isAside?: boolean; isLetGo?: boolean } = {
   parts: [],
   origin: LEFT,
   drop: 0,
   isBlinking: false,
   into: 1,
   lean: 0,
+  toMinis: -3,
   shrug: 0,
   raised: [0, 0],
   dip: 0,

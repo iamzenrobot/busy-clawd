@@ -158,7 +158,7 @@ Each one is a small file in `~/.claude/busy-clawd`. Send it to a friend, and the
 
 - **Don't see him?** Type `/tui fullscreen`.
 - **In the way?** `/clawd off` sends him away, and `/clawd on` brings him back.
-- **Rather somewhere else?** `/clawd left`, `/clawd center` and `/clawd right` move him, in the desktop app as well. Minis sit on his left, so they need room there. In the fullscreen layout he can't go further than 40 columns from the right end.
+- **Rather somewhere else?** `/clawd left`, `/clawd center` and `/clawd right` move him, in the desktop app as well. Minis sit on his left, or on his right after `/clawd left`. In the fullscreen layout, left and center take six rows above the message box if the window is at least 24 rows high, because beside it nothing gets further than 40 columns from the right end.
 - **Looks odd?** Type `/clawd` and change **Look in the terminal** under **Settings**.
 
 ## Good to know

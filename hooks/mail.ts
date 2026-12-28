@@ -33,7 +33,8 @@ const picture = (x: number, y: number, rows: readonly string[], inks: Inks): voi
 const LEVEL = ['........##', '.....####.', '..#######.', '########..', '..lllllll.', '.....llll.', '........ll'] as const
 const CLIMB = ['##........', '.####.....', '.l######..', '..l#######', '..ll####..', '..llll....', '...ll.....', '...ll.....', '....l.....'] as const
 const DIVE = ['....#.....', '...##.....', '...##.....', '..####....', '..####ll..', '..##llllll', '.###llll..', '.####.....', '##........'] as const
-const plane = (x: number, y: number, rows: readonly string[]): void => {
+const plane = (x: number, y: number, shape: readonly string[], isMirrored = false): void => {
+  const rows = isMirrored ? shape.map(row => [...row].reverse().join('')) : shape
   rows.forEach((row, j) => {
     for (const run of row.matchAll(/[^.]+/g)) edge(half(x) + run.index, half(y) + j, run[0].length, 1)
   })
@@ -54,17 +55,21 @@ export const landsAt = ({ flies }: Plane): number => LETS_GO + flies
 export const opensAt = (one: Plane): number => landsAt(one) + (one.isDiving ? 2 : 1.5)
 /** Where one is let go from that his left stub holds. */
 export const thrownFrom = ({ stub: [x, y] }: Place, isRight: boolean): readonly [number, number] => [x + (isRight ? 8 : 0) - 9, y - 5]
+/** Where one comes up if they are to his right: beside his computer, so that it never crosses his face or his screen. */
+const BESIDE_IT = WIDTH - 13
 /** Draws one, on its way to a helper that stands at `place`. */
-export const flying = (one: Plane, place: number, room: number): void => {
+export const flying = (one: Plane, place: number, room: number, isOnRight = false): void => {
   const { t, from, isDiving, fallen = 0 } = one
   const his = room * HELPER_WIDTH + LEFT
-  const start = [his + from[0], from[1]] as const
-  const its = (room - 1 - place) * HELPER_WIDTH
+  const start = [isOnRight ? BESIDE_IT : his + from[0], from[1]] as const
+  const its = isOnRight ? WIDTH + place * HELPER_WIDTH : (room - 1 - place) * HELPER_WIDTH
+  /** Which way it flies. */
+  const way = isOnRight ? 1 : -1
   const end = isDiving ? ([its + INSET + 12, 50] as const) : ([its + INSET + 19, 25] as const)
   const down = HEIGHT * fallen ** 2
-  if (t < LETS_GO) return plane(start[0] + ease(t, 2.6, 3.4), mix(HEIGHT, start[1], ease(t, 0, 2.6)) + down, LEVEL)
-  if (t >= landsAt(one)) return isDiving ? undefined : plane(end[0], end[1] + down, LEVEL)
-  const far = start[0] - end[0]
+  if (t < LETS_GO) return plane(start[0] - way * ease(t, 2.6, 3.4), mix(HEIGHT, start[1], ease(t, 0, 2.6)) + down, LEVEL, isOnRight)
+  if (t >= landsAt(one)) return isDiving ? undefined : plane(end[0], end[1] + down, LEVEL, isOnRight)
+  const far = way * (end[0] - start[0])
   const bend = Math.min(far / 2, 26)
   // Down steeply where nobody is yet, so it doesn't brush the one before.
   const drop = isDiving ? 24 : bend
@@ -72,12 +77,12 @@ export const flying = (one: Plane, place: number, room: number): void => {
     const gone = p * far
     const lift = 15 * ease(gone, 0, bend) * ease(far - gone, 0, drop)
 
-    return [start[0] - gone + (1 - ease(p, 0, 0.1)), start[1] + (end[1] - start[1]) * (far > 60 ? ease(gone, far - drop, far) : p) - lift]
+    return [start[0] + way * (gone - (1 - ease(p, 0, 0.1))), start[1] + (end[1] - start[1]) * (far > 60 ? ease(gone, far - drop, far) : p) - lift]
   }
   const s = (t - LETS_GO) / one.flies
   const [x, y] = spot(s)
   const slope = (spot(Math.min(1, s + 0.06))[1] - y) / (0.06 * far)
-  plane(x, Math.max(0.5, y) + down, fallen > 0 || slope > 0.7 ? DIVE : slope < -0.7 ? CLIMB : LEVEL)
+  plane(x, Math.max(0.5, y) + down, fallen > 0 || slope > 0.7 ? DIVE : slope < -0.7 ? CLIMB : LEVEL, isOnRight)
 }
 
 // ---- What a helper does with it ----

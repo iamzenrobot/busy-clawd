@@ -1,5 +1,6 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, RenderInput } from 'claude-code'
 
+import type { Stand } from '../types'
 import { ACROSS, columnsFor, styleFor } from './cells'
 import type { Style } from './cells'
 import { HELPER_WIDTH, MOST_HELPERS } from './pixels'
@@ -55,6 +56,13 @@ export const roomInClassic = (columns: number, rows: number): number | undefined
 
   return free < 0 || rows < LEAST_ROWS ? undefined : Math.min(MOST_HELPERS, Math.floor(free / (HELPER_WIDTH / ACROSS)))
 }
+
+/**
+ * Whether he has rows of his own in the fullscreen layout as well. Beside the message box nothing comes further in than 40 columns
+ * from the right, so for the center and the left he stands above it, unless the window is too low to spare them. Both places are
+ * drawn apart from each other, so this only goes by what both are told, or he would now and then be in the two of them.
+ */
+export const isInBand = (side: Stand, viewport: RenderInput<'AbovePrompt'>['viewport']): boolean => side !== 'right' && viewport?.isFullscreen === true && viewport.rows >= LEAST_ROWS
 
 /** What `/clawd` says if there is no place for him, or not even in the other layout as everything is read out, and if nothing can be opened at all, and what a right-click says if only that one doesn't open it. */
 export const NO_PLACE = 'Clawd lives in the fullscreen layout: type /tui fullscreen. Or type /clawd on, and he comes by here while Claude works.'

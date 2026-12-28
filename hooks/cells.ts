@@ -201,15 +201,16 @@ const LID = '#7c4b3a'
 
 /**
  * How far to the right everything is drawn, in his pixels: up against that side, so that he fills the same characters
- * whether or not there is room for anyone beside him.
+ * whether or not there is room for anyone beside him. With them to his right he already does.
  */
-export const marginFor = (room: number): number => columnsFor(room) * ACROSS - WIDTH - room * HELPER_WIDTH
+export const marginFor = (room: number, isOnRight = false): number => isOnRight ? 0 : columnsFor(room) * ACROSS - WIDTH - room * HELPER_WIDTH
 
 /** One character without colors: what is as light as he is, and not the dark in between, such as his eyes. */
 const plainOf = (dots: readonly Dot[]): Run => ({ text: BLOCKS[maskOf(dots, one => !isDark(one))] ?? ' ' })
 
 /** His rectangles, as rows of characters. `isPlain` is for a terminal without colors, where a color behind a character would be lost. */
-export const cells = (parts: readonly Part[], room: number, style: Style, isPlain = false): Run[][] => {
+export const cells = (parts: readonly Part[], room: number, style: Style, isPlain = false, isOnRight = false): Run[][] => {
+  const margin = marginFor(room, isOnRight)
   const columns = columnsFor(room)
   const width = columns * 2
   /** How many dots a character is deep, and how many of his pixels each of them is. */
@@ -247,12 +248,12 @@ export const cells = (parts: readonly Part[], room: number, style: Style, isPlai
     const [x, y, w, h, color] = part
     const isKept = writing?.get(part)
     if (isKept === false) return
-    let [left, right] = span(x + marginFor(room), w, ACROSS / 2, width)
+    let [left, right] = span(x + margin, w, ACROSS / 2, width)
     let [top, bottom] = isKept === true ? [rowOf(part), rowOf(part) + 1] : span(y, h, tall, height)
     if (isOpenEye(part)) {
       // Halfway between two dots each eye goes toward the other, or one of them would end up on the edge of his face.
       const isSecond = isOpenEye(parts[i - 1]) && parts[i - 1]?.[1] === y
-      if (isSecond) [left, right] = [Math.ceil((x + marginFor(room) - 1) / 2), Math.ceil((x + marginFor(room) + 1) / 2)]
+      if (isSecond) [left, right] = [Math.ceil((x + margin - 1) / 2), Math.ceil((x + margin + 1) / 2)]
       // The top of one that he looks up with can end up in a character with the edge of his head, where what is behind him shows
       // through: on a light terminal it was white. So it goes down to where there is nothing but him.
       const below = (Math.floor(top / deep) + 1) * deep

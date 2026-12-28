@@ -1,6 +1,6 @@
 {
   "name": "busy-clawd",
-  "version": "2.7.2",
+  "version": "2.7.3",
   "description": "A small Clawd on the message box who acts out what Claude is doing, in the desktop app and in the terminal. Changes nothing else about how Claude Code looks.",
   "author": { "name": "samyin999", "url": "https://github.com/samyin999" },
   "homepage": "https://github.com/iamzenrobot/busy-clawd",

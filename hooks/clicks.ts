@@ -5,7 +5,7 @@ import { FRAMES_PER_TICK, hasMoment, isAtNote, isAway, isNapping, timeOf, wake }
 import type { Live } from './motion'
 import { LIES } from './nap'
 import { CLAY, clicked, dressed, eyes, HAND, HEIGHT, INK, LEFT, LINE, miniEyes, paint, put } from './pixels'
-import { frame, HELPER_WIDTH, isScreenAct, MOST_HELPERS, PER_COLUMN, PER_ROW } from './scenes'
+import { frame, HELPER_WIDTH, isScreenAct, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
 import type { Idle, Part, Scene } from './scenes'
 import { isNoticing } from './trying'
 
@@ -130,7 +130,7 @@ const greetHim = (live: Live, parts: readonly Part[], his: number): void => {
   const at = idle === undefined ? now : restInIdle(idle, idle.t + live.part)
   him.hello = { age: 0, lasts: isStanding ? WAVE : SMILE, isWaving: isStanding, at, scene, computer, idle }
   // They are all to the right of him. Nearer by, that color is the thin edge of his hat.
-  if (isAsleep) him.hello.zs = parts.filter(([x, , , , color]) => x >= his + LEFT + 42 && color === LINE).sort(([, a], [, b]) => a - b)
+  if (isAsleep) him.hello.zs = parts.filter(([x, , , , color]) => x >= his + LEFT + 42 && x < his + WIDTH && color === LINE).sort(([, a], [, b]) => a - b)
 }
 const greetMini = (live: Live, helper: Live['helpers'][number]): void => {
   const { minis } = of(live)
@@ -145,18 +145,19 @@ const greetMini = (live: Live, helper: Live['helpers'][number]): void => {
  * Takes a press to whoever is under it in the picture `draw` answers. Only what is painted counts. The right button on him
  * asks for his wardrobe, whatever he is doing, and leaves him to it.
  */
-export const press = (live: Live, room: number, event: ClientPointerEvent, draw: () => readonly Part[], open: () => void = () => undefined): void => {
+export const press = (live: Live, room: number, event: ClientPointerEvent, draw: () => readonly Part[], open: () => void = () => undefined, isOnRight = false): void => {
   if (event.type !== 'down' || (event.button !== 'left' && event.button !== 'right')) return
   const parts = draw()
   const x = (event.fine?.x ?? event.x + 0.5) * PER_COLUMN
   const y = (event.fine?.y ?? event.y + 0.5) * PER_ROW
   if (!parts.some(([left, top, w, h]) => x >= left && x < left + w && y >= top && y < top + h)) return
   // Wherever he has wandered off to, no mini is there.
-  const his = isAway(live) ? 0 : room * HELPER_WIDTH
-  if (event.button === 'right') return x >= his ? open() : undefined
-  if (x >= his) return greetHim(live, parts, his)
+  const his = isOnRight || isAway(live) ? 0 : room * HELPER_WIDTH
+  const isHis = x >= his && x < his + (isOnRight ? WIDTH : Number.POSITIVE_INFINITY)
+  if (event.button === 'right') return isHis ? open() : undefined
+  if (isHis) return greetHim(live, parts, his)
   // The nearest to him comes first, wherever each has walked to.
-  const helper = live.helpers.find(({ place, isHidden }) => isHidden !== true && x >= his - (place + 1) * HELPER_WIDTH)
+  const helper = live.helpers.find(({ place, isHidden }) => isHidden !== true && (isOnRight ? x < WIDTH + (place + 1) * HELPER_WIDTH : x >= his - (place + 1) * HELPER_WIDTH))
   if (helper !== undefined) greetMini(live, helper)
 }
 

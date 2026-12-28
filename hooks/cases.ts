@@ -561,7 +561,7 @@ export const compacting = (press: Press, line: BatchLine, isCalled: boolean): vo
   const isBreath = isOn && !isLast && (isIn(p, 24, 27.5) || isIn(p, 31, 34.5))
   const isSmiling = isGlad && isLast && p > upFrom + 1
   // Down at the line, after it to the left, and then at what has come in.
-  const [ex, ey] = isCalled ? [-3, 0] : !isLeaving && !isOn ? [0, 3] : isLeaving || isLast ? [0, 0] : [isIn(p, 25, 30.5) ? -3 : 0, isIn(p, 18, RESTS) ? 2 : 0]
+  const [ex, ey] = isCalled ? [paint.toMinis, 0] : !isLeaving && !isOn ? [0, 3] : isLeaving || isLast ? [0, 0] : [isIn(p, 25, 30.5) ? -3 : 0, isIn(p, 18, RESTS) ? 2 : 0]
   const arms = arc > 2 || (!isLeaving && isIn(up, 0.3, 1)) ? 2 : 0
   const give = isBreath || (isOn && sat >= 1 && p < 1.5 && p > 0) ? 1 : 0
   perched(Math.min(48, seatOn(flat) + drop), 3 * ease(sat, 0, 1) - Math.min(3, arc), air, isSmiling ? 'happy' : isOn && isIn(p, 7.5, upFrom + 1) ? 'shut' : 'open', ex, ey, arms, give)

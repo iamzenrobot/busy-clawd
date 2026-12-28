@@ -388,7 +388,7 @@ test('whatever else is in the band goes above him, and is otherwise left as it i
   await list(false, ['a', 'busy-clawd'])
   await list(false, ['z', 'a'])
   await list(true, ['busy-clawd', 'z'])
-  expect(seen).toEqual([['a', 'z', 'busy-clawd'], ['a', 'busy-clawd'], ['z', 'a'], ['busy-clawd', 'z']])
+  expect(seen).toEqual([['a', 'z', 'busy-clawd'], ['a', 'busy-clawd'], ['z', 'a'], ['z', 'busy-clawd']])
 })
 
 test('it is in his wardrobe in a terminal, beside the other two, and not in the app', async ($, on) => {
