@@ -23,7 +23,7 @@ import { LOWER, rowsFor } from './perch'
 import { HEIGHT, HELPER_WIDTH, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
 import { filmAhead, filmFor } from './takes'
 import { standNow, spotOf } from './stand'
-import { FROM_RIGHT, isInBand, roomInClassic, roomInTerminal, styleHere, terminal } from './terminal'
+import { FROM_RIGHT, isClosed, isInBand, roomInClassic, roomInTerminal, styleHere, terminal } from './terminal'
 
 /**
  * Where he stands: beside the message box or, in a terminal's classic layout and in VS Code, on rows of his own above it. Here is how much
@@ -87,7 +87,7 @@ export async function besidePrompt($: EngineInterface, e: RenderInput<'BesidePro
   return (
     <Box width={0} height={0}>
       <Box position="absolute" anchor="above" right={right} bottom={isTerminal ? -LOWER : 0} width={columns} height={rows}>
-        <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={rows} props={{ ...told, room, ...(isOnRight && { isOnRight }), ...(way !== undefined && { arrives: way }), ...(isTerminal && { rows, style: await styleHere($), ...(terminal.isPlain && { isPlain: true }) }) }} />
+        <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={rows} props={{ ...told, room, ...(isOnRight && { isOnRight }), ...(way !== undefined && { arrives: way }), ...(isTerminal && { rows, style: await styleHere($), ...(terminal.isPlain && { isPlain: true }), ...(isClosed(await styleHere($)) && { hasGaps: true }) }) }} />
       </Box>
     </Box>
   )
@@ -117,7 +117,7 @@ export async function abovePrompt($: EngineInterface, e: RenderInput<'AbovePromp
 
   return (
     <Box width={e.props.bodyColumns} height={ROWS} justifyContent="flex-end" paddingRight={right}>
-      <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={ROWS} props={{ ...told, room, ...(isOnRight && { isOnRight }), style: await styleHere($), ...(terminal.isPlain && { isPlain: true }), ...(isClassic && { isUp: here === 'here' }) }} />
+      <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={ROWS} props={{ ...told, room, ...(isOnRight && { isOnRight }), style: await styleHere($), ...(terminal.isPlain && { isPlain: true }), ...(isClosed(await styleHere($)) && { hasGaps: true }), ...(isClassic && { isUp: here === 'here' }) }} />
     </Box>
   )
 }

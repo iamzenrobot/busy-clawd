@@ -3,7 +3,7 @@ import type { EngineInterface, On, RenderSurface } from 'claude-code'
 
 import type { Everyone, Look, Scope, Shown } from '../types'
 import { CAPS } from './caps'
-import { cells, inked } from './cells'
+import { cells, closed, inked } from './cells'
 import type { Run, Style } from './cells'
 import { favouritesNow, forgetLook, isSameEveryone, pickedNow, saveLook, SEASONAL, wearOn, wornByAll } from './closet'
 import { drawSettings, listSettings } from './controls'
@@ -29,7 +29,7 @@ import type { Finds } from './search'
 import { settingsNow } from './settings'
 import type { Settings } from './settings'
 import { asYours, drawMarketplace, drawStall, gone, isOwn, listStall, stallFor } from './stall'
-import { styleHere, terminal } from './terminal'
+import { isClosed, styleHere, terminal } from './terminal'
 import { dressOver, scheduledNow } from './timetable'
 import { dress, sew, timesFitted, WARDROBE } from './wardrobe'
 
@@ -236,7 +236,9 @@ const inCharacters = (draw: () => readonly Part[], style: Style): Run[][] => {
   const parts = draw()
   Object.assign(paint, { isCoarse: false, isCoarsest: false })
 
-  return cells(parts, 0, style, terminal.isPlain).slice(1)
+  const rows = cells(parts, 0, style, terminal.isPlain).slice(1)
+
+  return isClosed(style) ? closed(rows) : rows
 }
 /** Him at a computer, which looks quite different made of one thing or the other. Just standing there he may not. */
 const atWork = (): readonly Part[] => frame('code', 45, 0, { act: 'code', t: 45 }, undefined, 0, undefined, false, { isResting: true })
