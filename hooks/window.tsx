@@ -236,7 +236,7 @@ const inCharacters = (draw: () => readonly Part[], style: Style): Run[][] => {
   const parts = draw()
   Object.assign(paint, { isCoarse: false, isCoarsest: false })
 
-  const rows = cells(parts, 0, style, terminal.isPlain).slice(1)
+  const rows = cells(parts, 0, style, terminal.isPlain, false, isClosed(style)).slice(1)
 
   return isClosed(style) ? closed(rows) : rows
 }

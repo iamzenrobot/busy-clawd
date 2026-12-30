@@ -314,8 +314,8 @@ const plainOf = (dots: readonly Dot[]): Run => {
   return { text: BLOCKS[dots.reduce((sum, dot, i) => sum + (dot !== undefined && (signOf(dot) === undefined ? !isDark(dot) : signOf(dot) !== SMILE || i % 2 === 1) ? 1 << i : 0), 0)] ?? ' ' }
 }
 
-/** His rectangles, as rows of characters. `isPlain` is for a terminal without colors, where a color behind a character would be lost. */
-export const cells = (parts: readonly Part[], room: number, style: Style, isPlain = false, isOnRight = false): Run[][] => {
+/** His rectangles, as rows of characters. `isPlain` is for a terminal without colors, where a color behind a character would be lost, and `hasGaps` for one that `closed` is for. */
+export const cells = (parts: readonly Part[], room: number, style: Style, isPlain = false, isOnRight = false, hasGaps = false): Run[][] => {
   const margin = marginFor(room, isOnRight)
   const columns = columnsFor(room)
   const width = columns * 2
@@ -350,6 +350,33 @@ export const cells = (parts: readonly Part[], room: number, style: Style, isPlai
   }
   /** Whether one is a frame around the other, with some of it to see on every side. */
   const isAround = ([fx, fy, fw, fh]: Part, [x, y, w, h]: Part): boolean => w >= 12 && h >= 10 && x > fx && x + w < fx + fw && y > fy && y + h < fy + fh
+  /** What a screen is in: what comes right before it, but for the bar of a window and what is on that. */
+  const frameOf = (i: number): Part | undefined => {
+    const before = parts.slice(0, i).findLast(([, , , h]) => h > 4)
+
+    return before !== undefined && isAround(before, parts[i] as Part) ? before : undefined
+  }
+  /**
+   * Half a character with nothing beside it can't be closed, only a full one has no gap. So each row of a frame goes on to the end of the
+   * character it ends in, and has a whole one on either side of the screen. This is from where to where that is then.
+   */
+  const widen = ([x, y, w, h, color]: Part, [left, top, right, bottom]: readonly [number, number, number, number]): readonly [number, number] => {
+    const [from, to] = [Math.max(0, Math.round((x + margin) / 2)), Math.min(width, Math.round((x + w + margin) / 2))]
+    const [first, last] = [Math.max(2, (left + 1) & ~1), Math.min(width - 2, right & ~1)]
+    const [start, end] = [Math.min(from & ~1, first - 2), Math.max((to + 1) & ~1, last + 2)]
+    for (let j = Math.max(0, Math.min(Math.round(y / tall), top - 1)); j < Math.min(height, Math.max(Math.round((y + h) / tall), bottom + 1)); j++) {
+      const isBeside = j >= top && j < bottom
+      const [one, other] = isBeside ? [color, color] : [dots[j * width + from], dots[j * width + to - 1]]
+      // The screen can come out as high as its frame, and then there is a row more of that.
+      if (one === undefined || other === undefined) fill(color, start, j, end, j + 1)
+      else {
+        fill(one, start, j, isBeside ? first : from, j + 1)
+        fill(other, isBeside ? last : to, j, end, j + 1)
+      }
+    }
+
+    return [first, last]
+  }
   parts.forEach((part, i) => {
     const [x, y, w, h, color] = part
     if (faces?.has(part) === true) {
@@ -388,8 +415,9 @@ export const cells = (parts: readonly Part[], room: number, style: Style, isPlai
     if (isPeak(part, [parts[i - 1], parts[i + 1]])) [top, bottom] = [Math.round((y + h) / tall) - 1, Math.round((y + h) / tall)]
     // A frame that would end up behind its screen comes out a dot on that side, and where there is no more room the screen
     // gives way.
-    const frame = parts[i - 1]
-    if (frame !== undefined && isAround(frame, part)) {
+    const [frame, around] = [parts[i - 1], hasGaps ? frameOf(i) : undefined]
+    if (around !== undefined) [left, right] = widen(around, [left, top, right, bottom])
+    else if (frame !== undefined && isAround(frame, part)) {
       fill(frame[4], Math.max(0, left - 1), Math.max(0, top - 1), Math.min(width, right + 1), Math.min(height, bottom + 1))
       ;[left, top, right, bottom] = [Math.max(1, left), Math.max(1, top), Math.min(width - 1, right), Math.min(height - 1, bottom)]
     }

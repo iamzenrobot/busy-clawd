@@ -72,7 +72,7 @@ type Life = { live: Live; view: View; perch?: Perch; step?: Sidestep; low: numbe
 /** Each drawn Clawd's own progress, kept beside its surface because a surface's state is read-only. */
 const lives = new WeakMap<object, Life>()
 /** What there is to see of a drawing, to tell whether anything changed. In a terminal much of it is too small to. */
-const seen = (parts: readonly Part[], { room, isOnRight, style, isPlain }: View): string => JSON.stringify(style === undefined ? parts : cells(parts, room, style, isPlain, isOnRight))
+const seen = (parts: readonly Part[], { room, isOnRight, style, isPlain, hasGaps }: View): string => JSON.stringify(style === undefined ? parts : cells(parts, room, style, isPlain, isOnRight, hasGaps))
 /** How many rows there are over him in a terminal, as high up as he is now. */
 const overHim = ({ rows = ROWS }: View, perch?: Perch): number => Math.max(0, rows - ROWS - (perch?.up ?? 0))
 /** Where his drawing begins, in columns, with all that he may go aside to the left of it. He goes by whole pixels of his own, as he does everything. */
@@ -200,7 +200,7 @@ const Clawd: ClientModule<Props, Drawn> = ({ room, isOnRight, aside, style, isPl
   const parts = last?.view.room === room && last.view.isOnRight === isOnRight && last.view.style === style ? last.parts : lower(draw(mine.live, mine.view, holdsStill(surface, mine.view)), mine.low)
 
   if (style !== undefined) {
-    const characters = cells(parts, room, style, isPlain, isOnRight)
+    const characters = cells(parts, room, style, isPlain, isOnRight, hasGaps)
 
     return (
       <Box flexDirection="column" width={columnsFor(room)} height={Math.max(ROWS, rows ?? ROWS)} paddingTop={overHim(mine.view, mine.perch)}>
