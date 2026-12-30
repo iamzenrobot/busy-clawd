@@ -173,6 +173,7 @@ Each one is a small file in `~/.claude/busy-clawd`, which has a folder for each 
 - **Don't see him?** Type `/tui fullscreen`.
 - **In the way?** `/clawd off` sends him away, and `/clawd on` brings him back.
 - **Rather somewhere else?** `/clawd left`, `/clawd center` and `/clawd right` move him, in the desktop app as well. When its round button to the latest message comes up where he is, he steps aside until it is gone. Minis sit on his left, or on his right after `/clawd left`. In the fullscreen layout, left and center take six rows above the message box if the window is at least 24 rows high, because beside it nothing gets further than 40 columns from the right end.
+- **Apple's Terminal** leaves a gap at the top of every character, so he is drawn there in a way that hides most of them. In Ghostty there are none, and he moves more smoothly
 - **Looks odd?** Type `/clawd` and change **Look in the terminal** under **Settings**.
 - **What he wears there** is from a short list of its own: a Santa hat, a wizard's hat, a top hat or a crown, for him and for each mini. What you picked in the desktop app stays there.
 

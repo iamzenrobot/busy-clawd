@@ -1,7 +1,7 @@
 import type { ClientModule, ClientPointerEvent } from 'claude-code'
 
 import type { Dials, Doing, Everyone } from '../types'
-import { ACROSS, cells, columnsFor, DOWN, inked, marginFor, ROWS } from './cells'
+import { ACROSS, cells, closed, columnsFor, DOWN, inked, marginFor, ROWS } from './cells'
 import type { Style } from './cells'
 import { greet, isGreeting, press, step, typing } from './clicks'
 import { sizeOf } from './dials'
@@ -24,7 +24,7 @@ import { stillPage, STILL_RED } from './trying'
 import { everyoneFrom } from './wardrobe'
 
 /** How many helpers there is room for, and whether that is to his right, how far aside he may go in the app, in a terminal what he is made of there, whether that has no colors, how many rows he has to go up and down in, and, where he only comes by, whether he is to be there, and whether he moves whatever was asked for. */
-type View = { room: number; isOnRight?: boolean | undefined; aside?: Aside | undefined; style?: Style | undefined; isPlain?: boolean | undefined; rows?: number | undefined; isUp?: boolean | undefined; moves?: boolean | undefined }
+type View = { room: number; isOnRight?: boolean | undefined; aside?: Aside | undefined; style?: Style | undefined; isPlain?: boolean | undefined; hasGaps?: boolean | undefined; rows?: number | undefined; isUp?: boolean | undefined; moves?: boolean | undefined }
 /** Whether he is to hold still, because less motion was asked for and nobody picked that he moves all the same. */
 const holdsStill = ({ isMotionReduced }: { readonly isMotionReduced: boolean }, { moves }: View): boolean => isMotionReduced && moves !== true
 /** What was picked for him, wherever he is drawn. */
@@ -97,12 +97,12 @@ const lengthOf = (from: number, to: number, hair: number): number => short(short
 /** What was last drawn, and how it was looked at then. */
 type Drawn = { parts: Part[]; view: View }
 
-const Clawd: ClientModule<Props, Drawn> = ({ room, isOnRight, aside, style, isPlain, rows, isUp, moves, most, everyone, arrives, chosen, dials, ...doing }, surface) => {
+const Clawd: ClientModule<Props, Drawn> = ({ room, isOnRight, aside, style, isPlain, hasGaps, rows, isUp, moves, most, everyone, arrives, chosen, dials, ...doing }, surface) => {
   const { Box, Text } = surface.elements
   let mine = lives.get(surface)
 
   if (mine === undefined) {
-    const fresh: Life = { live: begin(doing, everyoneFrom(everyone), arrives, most, chosen, Date.now(), dials), view: { room, isOnRight, aside, style, isPlain, rows, isUp, moves }, low: 0 }
+    const fresh: Life = { live: begin(doing, everyoneFrom(everyone), arrives, most, chosen, Date.now(), dials), view: { room, isOnRight, aside, style, isPlain, hasGaps, rows, isUp, moves }, low: 0 }
     fresh.live.isInTerminal = style !== undefined
     if (isUp === true && !holdsStill(surface, fresh.view)) fresh.low = HEIGHT
     const { live } = fresh
@@ -195,14 +195,16 @@ const Clawd: ClientModule<Props, Drawn> = ({ room, isOnRight, aside, style, isPl
   }
 
   // A resize moves his own left edge, so what was drawn for the old width is no use.
-  mine.view = { room, isOnRight, aside, style, isPlain, rows, isUp, moves }
+  mine.view = { room, isOnRight, aside, style, isPlain, hasGaps, rows, isUp, moves }
   const last = surface.state
   const parts = last?.view.room === room && last.view.isOnRight === isOnRight && last.view.style === style ? last.parts : lower(draw(mine.live, mine.view, holdsStill(surface, mine.view)), mine.low)
 
   if (style !== undefined) {
+    const characters = cells(parts, room, style, isPlain, isOnRight)
+
     return (
       <Box flexDirection="column" width={columnsFor(room)} height={Math.max(ROWS, rows ?? ROWS)} paddingTop={overHim(mine.view, mine.perch)}>
-        {cells(parts, room, style, isPlain, isOnRight).map(row => (
+        {(hasGaps === true ? closed(characters) : characters).map(row => (
           <Box height={1}>
             {row.map(inked).map(({ text, ...colors }) => (
               <Text {...colors}>{text}</Text>

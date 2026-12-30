@@ -132,7 +132,7 @@ const nearestTwo = (colors: readonly string[]): readonly [string, string] | unde
 }
 
 /** Some neighbouring characters of the same colors. Without a background, what he stands in front of shows through. */
-export type Run = { text: string; color?: string; backgroundColor?: string }
+export type Run = { text: string; color?: string; backgroundColor?: string; inverse?: boolean }
 /**
  * His ink as a terminal gets it, a hair darker. One with only 256 colors, such as Apple's or tmux, would make it a light gray
  * and the same as anything else that is dark, so his eyes were pale and some of his screens empty.
@@ -425,6 +425,32 @@ export const cells = (parts: readonly Part[], room: number, style: Style, isPlai
     return runs
   })
 }
+/** One character with whatever is all along its top behind it, and the rest of it cut out of that. */
+const toppedUp = (run: Run): Run => {
+  const mask = BLOCKS.indexOf(run.text)
+  if (run.color === undefined || mask < 0 || (mask & 0b11) !== 0b11) return run
+  const text = BLOCKS[0xff - mask] ?? ' '
+
+  return run.backgroundColor === undefined ? { text, color: run.color, inverse: true } : { text, color: run.backgroundColor, backgroundColor: run.color }
+}
+/**
+ * The same picture for a terminal that leaves the top of each character empty, as Apple's does: only what is behind one gets
+ * all the way up, so there were lines through him. For `quarters`, as each of those has its opposite in every font.
+ */
+export const closed = (rows: readonly (readonly Run[])[]): Run[][] =>
+  rows.map(row => {
+    const runs: Run[] = []
+    for (const { text, ...colors } of row) {
+      for (const sign of text) {
+        const one = toppedUp({ ...colors, text: sign })
+        const last = runs.at(-1)
+        if (last !== undefined && last.color === one.color && last.backgroundColor === one.backgroundColor && last.inverse === one.inverse) last.text += one.text
+        else runs.push(one)
+      }
+    }
+
+    return runs
+  })
 /** What there is to see of these rows, as rectangles again: each dot is two of his pixels wide and high, a sign is drawn as it looks, and all of it is where it was before. */
 export const boxesOf = (rows: readonly (readonly Run[])[], room: number): Part[] => {
   const boxes: Part[] = []

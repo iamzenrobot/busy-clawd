@@ -3,7 +3,7 @@ import { expect } from 'claude-code/testing'
 import type { Look } from '../types'
 import { ARRIVALS } from './arrivals'
 import { CAPS } from './caps'
-import { ACROSS, BLOCKS, cells, columnsFor, ROWS, signed, styleFor, STYLES } from './cells'
+import { ACROSS, BLOCKS, cells, closed, columnsFor, ROWS, signed, styleFor, STYLES } from './cells'
 import type { Run, Style } from './cells'
 import { CREWS } from './crews'
 import { IDLES } from './idles'
@@ -34,8 +34,8 @@ const SCARCE = [0x1cea0, 0x1cea3, 0x1cea8, 0x1ceab, 0x1fbe6, 0x1fbe7].map(code =
 const dotsOf = (rows: readonly Run[][]): (string | undefined)[][] =>
   rows.flatMap(runs =>
     [0, 1, 2, 3].map(j =>
-      runs.flatMap(({ text, color, backgroundColor }) =>
-        [...text].flatMap(one => [0, 1].map(i => ((BLOCKS.indexOf(one) >> (j * 2 + i)) & 1 ? color : backgroundColor))),
+      runs.flatMap(({ text, color, backgroundColor, inverse }) =>
+        [...text].flatMap(one => [0, 1].map(i => ((BLOCKS.indexOf(one) >> (j * 2 + i)) & 1 ? (inverse === true ? undefined : color) : inverse === true ? color : backgroundColor))),
       ),
     ),
   )
@@ -411,4 +411,22 @@ test('the fur of his Santa hat is to be seen on a white background too', () => {
   // Light still, but not as light as paper, in 256 colors either.
   expect(greens.some(green => green > 200)).toBe(true)
   expect(greens.every(green => Math.round((green / 255) * 5) < 5)).toBe(true)
+})
+
+test('closed up for a terminal with gaps between its rows he has the same dots, and nothing that is all along the top of a character is in front', () => {
+  let changed = 0
+  for (const scene of SCENES) {
+    for (const hat of [undefined, ...Object.keys(CAPS)]) {
+      for (const t of [0, 20, 45]) {
+        const rows = coarsely(() => cells(frame(scene, t, 0, undefined, { helpers: [{ id: 0, age: 60, place: 0 }], room: 1 }, 0, undefined, false, hat === undefined ? {} : { outfit: { hat } }), 1, 'quarters'), 'quarters')
+        const after = closed(rows)
+        // What is cut out of a color is as empty as what was never filled.
+        expect(dotsOf(after)).toEqual(dotsOf(rows))
+        const signs = after.flat().flatMap(({ text, color }) => (color === undefined ? [] : [...text]))
+        expect(signs.filter(sign => BLOCKS.indexOf(sign) >= 0 && (BLOCKS.indexOf(sign) & 0b11) === 0b11)).toEqual([])
+        if (JSON.stringify(after) !== JSON.stringify(rows)) changed++
+      }
+    }
+  }
+  expect(changed > 100).toBe(true)
 })

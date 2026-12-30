@@ -6,8 +6,8 @@ import type { Style } from './cells'
 import { HELPER_WIDTH, MOST_HELPERS } from './pixels'
 import { materialNow } from './style'
 
-/** What he knows about the terminal he is in, if he is in one: whether it has the classic layout, what goes with it best, and whether it shows no colors. */
-export const terminal: { isHere: boolean; isClassic: boolean; style?: Style; isPlain: boolean } = { isHere: false, isClassic: false, isPlain: false }
+/** What he knows about the terminal he is in, if he is in one: whether it has the classic layout, what goes with it best, whether it shows no colors, and whether it leaves gaps between its rows. */
+export const terminal: { isHere: boolean; isClassic: boolean; style?: Style; isPlain: boolean; hasGaps: boolean } = { isHere: false, isClassic: false, isPlain: false, hasGaps: false }
 /** Whether Claude Code leaves out all colors: it goes by the same three. */
 const hasNoColors = (term: string | undefined, no: string | undefined, force: string | undefined): boolean =>
   force ? /^(0|false)$/.test(force) : Boolean(no) || term === 'dumb'
@@ -22,6 +22,7 @@ export async function styleHere($: EngineInterface): Promise<Style> {
     try {
       const [term, program, vte, no, force] = await Promise.all([$.env.get('TERM'), $.env.get('TERM_PROGRAM'), $.env.get('VTE_VERSION'), $.env.get('NO_COLOR'), $.env.get('FORCE_COLOR')])
       terminal.isPlain = hasNoColors(term, no, force)
+      terminal.hasGaps = program === 'Apple_Terminal'
       own = styleFor('auto', { term, program, vte })
     } catch {
       own = styleFor('auto')
@@ -32,6 +33,9 @@ export async function styleHere($: EngineInterface): Promise<Style> {
 
   return picked === 'auto' ? own : picked
 }
+
+/** Whether he has to be drawn so that the gaps between the rows here don't show. The finer blocks don't come out in such a terminal anyway, and without colors nothing can be behind a character. */
+export const isClosed = (style: Style): boolean => terminal.hasGaps && !terminal.isPlain && style === 'quarters'
 
 /** How far he stands from the right end of the message box, in columns. */
 export const FROM_RIGHT = 3

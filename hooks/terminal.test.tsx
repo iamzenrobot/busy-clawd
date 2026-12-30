@@ -239,6 +239,16 @@ for (const [variables, isPlain] of [[{ NO_COLOR: '1' }, true], [{ TERM: 'dumb' }
     await ui.unmount()
   })
 
+for (const [variables, isClosed] of [[{ TERM_PROGRAM: 'Apple_Terminal' }, true], [{ TERM_PROGRAM: 'Apple_Terminal', NO_COLOR: '1' }, false], [{ TERM_PROGRAM: 'iTerm.app' }, false], [{}, false]] as const)
+  test(`his legs are ${isClosed ? '' : 'not '}cut out of a color in ${JSON.stringify(variables)}`, async ($, on) => {
+    const seen = engine(on, { TERM: 'xterm-256color', ...variables })
+    await turnUp($, seen)
+    const ui = await $.ui.mount(beside())
+    await wait(ui, 2)
+    expect((await textsOf(ui)).some(({ props }) => props.inverse === true)).toBe(isClosed)
+    await ui.unmount()
+  })
+
 test('a look that was picked by hand is solid without colors as well', async ($, on) => {
   const seen = engine(on, { TERM: 'xterm-256color', NO_COLOR: '1' }, true, { style: 'blocks' })
   await turnUp($, seen)
