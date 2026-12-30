@@ -3,6 +3,7 @@ import { expect, mock } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { cells, columnsFor } from './cells'
+import { play } from './clawd'
 import { greet, press, step, typing } from './clicks'
 import { flying } from './mail'
 import { begin } from './motion'
@@ -12,7 +13,7 @@ import type { Spot } from './stand'
 import { paint } from './pixels'
 import { frame, HEIGHT, HELPER_WIDTH, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
 import type { Part } from './scenes'
-import { NO_PLACE, SENT_AWAY, STANDS } from './terminal'
+import { NO_PLACE, sentAwayFrom, STANDS } from './terminal'
 
 // Where along the message box he stands: at the right end unless something else was picked, and never outside of it.
 
@@ -39,26 +40,27 @@ const engine = (on: On, kept = new Map<string, unknown>()): Map<string, unknown>
 const start = ($: Engine, surface: 'desktop' | 'terminal' = 'terminal') => $.session.start({ cwd: '/', surface, isInteractive: true })
 const type = async ($: Engine, args: string, isFullscreen = true): Promise<string | undefined> => (await $.command.run({ command: 'clawd', args, origin: { kind: 'composer' }, presentation: { isFullscreen, columns: 120 } })).text
 type Mounted = { findAll: (query: { type: 'Box' }) => Promise<readonly { props: Record<string, unknown> }[]>; find: (query: { type: 'Client' }) => Promise<{ props: Record<string, unknown> } | undefined> }
-/** How far he is from the right end, and for how many minis there is room. */
-const spot = async (ui: Mounted): Promise<unknown[]> => [
-  (await ui.findAll({ type: 'Box' })).find(({ props }) => props.position === 'absolute')?.props.right,
-  ((await ui.find({ type: 'Client' }))?.props.props as { room?: number } | undefined)?.room,
-]
+/** How far he is from the right end, and for how many minis there is room. In the app his drawing may go on to the right of him, for him to step aside in. */
+const spot = async (ui: Mounted): Promise<unknown[]> => {
+  const right = (await ui.findAll({ type: 'Box' })).find(({ props }) => props.position === 'absolute')?.props.right
+  const { room, aside } = ((await ui.find({ type: 'Client' }))?.props.props ?? {}) as { room?: number; aside?: { right: number } }
+
+  return [aside === undefined ? right : Number(right) + aside.right, room]
+}
 
 test('whatever nonsense is kept or typed, he stays at the right end', () => {
   expect(['left', 'center', 'right', undefined, null, 'LEFT', 3, {}].map(standFrom)).toEqual(['left', 'center', 'right', 'right', 'right', 'right', 'right', 'right'])
   expect(['left', ' Center ', 'RIGHT', '', 'on', 'left a bit'].map(standTyped)).toEqual(['left', 'center', 'right', undefined, undefined, undefined])
 })
 
-test('at every width he and his minis are within the message box and clear of its words, and left is never right of center', () => {
-  for (const words of [0, 30])
-    for (let columns = 24; columns < 300; columns++) {
-      const at = (side: 'left' | 'center' | 'right'): Spot => spotOf(side, { columns, his: 24, mini: 9.5, room: 5, least: 0, words })
-      const [left, center, right] = [at('left'), at('center'), at('right')]
-      expect([columns, right]).toEqual([columns, { right: 0, room: 5 }])
-      expect([columns, left.right + Math.ceil(left.room * 9.5) >= center.right, center.right >= right.right, left.isOnRight, center.isOnRight]).toEqual([columns, true, true, true, undefined])
-      if (columns >= 24 + words) for (const one of [left, center]) expect([columns, one.right + 24 + one.room * 9.5 <= columns - words]).toEqual([columns, true])
-    }
+test('at every width he and his minis are within the message box, and left is never right of center', () => {
+  for (let columns = 24; columns < 300; columns++) {
+    const at = (side: 'left' | 'center' | 'right'): Spot => spotOf(side, { columns, his: 24, mini: 9.5, room: 5, least: 0 })
+    const [left, center, right] = [at('left'), at('center'), at('right')]
+    expect([columns, right]).toEqual([columns, { right: 0, room: 5 }])
+    expect([columns, left.right + Math.ceil(left.room * 9.5) >= center.right, center.right >= right.right, left.isOnRight, center.isOnRight]).toEqual([columns, true, true, true, undefined])
+    for (const one of [left, center]) expect([columns, one.right + 24 + one.room * 9.5 <= columns]).toEqual([columns, true])
+  }
 })
 
 for (const [surface, columns, spots] of [
@@ -79,17 +81,15 @@ for (const [surface, columns, spots] of [
     }
   })
 
-test('in the app a larger or smaller him stays clear of the words as well', async ($, on) => {
-  for (const size of [0.75, 1.5]) {
-    const { right, room, isOnRight } = spotOf('left', { columns: 123, his: 18 * size, mini: 7.125 * size, room: 5, least: 3, words: 30 })
-    const end = right + (18 + room * 7.125) * size
-    expect([end <= 93, end > 91, room, isOnRight]).toEqual([true, true, 5, true])
-  }
-  engine(on, new Map([['stand', 'center']]))
+test('in the app he goes where he is told as well, but in VS Code there is only one place', async ($, on) => {
+  const kept = engine(on)
+  let surfaces = ['desktop']
+  on('session.surfaces', () => ({ value: surfaces }) as never)
   await start($, 'desktop')
-  const ui = await $.ui.mount(place('desktop', 150))
-  expect(await spot(ui)).toEqual([53, 3])
-  await ui.unmount()
+  expect([await type($, 'left'), kept.get('stand')]).toEqual([STANDS.left, 'left'])
+  surfaces = ['vscode']
+  expect(Object.values(STANDS)).not.toContain(await type($, 'center'))
+  expect(kept.get('stand')).toBe('left')
 })
 
 test('picked in his wardrobe or typed, he moves at once, and it is kept', async ($, on) => {
@@ -108,7 +108,7 @@ test('picked in his wardrobe or typed, he moves at once, and it is kept', async 
   await ui.unmount()
   await him.unmount()
   await type($, 'off')
-  expect(await type($, 'left')).toBe(`${STANDS.left} ${SENT_AWAY}`)
+  expect(await type($, 'left')).toBe(`${STANDS.left} ${sentAwayFrom('the terminal')}`)
 })
 
 test('in the classic layout he goes all the way, and where he doesn’t come it says so', async ($, on) => {
@@ -159,7 +159,13 @@ test('with minis to his right he is as he is alone, and they are as they are to 
       expect(parts.filter(([x]) => x >= WIDTH).length > 30).toBe(true)
       expect(parts.every(([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= WIDTH + 3 * HELPER_WIDTH && y + h <= HEIGHT)).toBe(true)
       for (const place of [0, 1, 2]) {
-        const of = (all: Part[], from: number): string => JSON.stringify(all.filter(([x]) => x >= from && x < from + HELPER_WIDTH).map(([x, ...rest]) => [x - from, ...rest]))
+        const of = (all: Part[], from: number): string => {
+          const its = all.filter(([x]) => x >= from && x < from + HELPER_WIDTH)
+          // In a terminal each begins where a character does, which may be a dot further on.
+          const left = isCoarse ? Math.min(...its.map(([x]) => x)) : from
+
+          return JSON.stringify(its.map(([x, ...rest]) => [x - left, ...rest]))
+        }
         expect([computer, place, of(parts, WIDTH + place * HELPER_WIDTH)]).toEqual([computer, place, of(crew(3, false, computer), (2 - place) * HELPER_WIDTH)])
       }
     }
@@ -209,4 +215,17 @@ test('a mini to his right that is clicked waves, and nobody else does', () => {
   const zones = (parts: Part[]): string[] => [[0, WIDTH], [WIDTH, WIDTH + HELPER_WIDTH], [WIDTH + HELPER_WIDTH, WIDTH + 2 * HELPER_WIDTH]].map(([from = 0, to = 0]) => JSON.stringify(parts.filter(([x]) => x >= from && x < to)))
   const rest = zones(after())
   for (const clicked of [0, 1]) expect(zones(after(clicked)).map((zone, i) => zone !== rest[i])).toEqual([false, clicked === 0, clicked === 1])
+})
+
+test('with their place to his right he stays in his own, whatever comes to his mind', () => {
+  const goes = (isOnRight: boolean): Set<number> => {
+    const live = begin({ act: 'idle', task: null, computer: 0, helpers: [], born: 0 }, undefined as never, undefined, undefined, undefined, 0, { idle: 20, first: 1 })
+    const free = new Set<number>()
+    for (let i = 0; i < 6000; i++) {
+      play(live, i % 3, 5, { isStill: false, isSeen: true, isOnRight })
+      if (live.idle !== undefined) free.add(live.idle.free ?? 0)
+    }
+    return free
+  }
+  expect([[...goes(true)], [...goes(false)]]).toEqual([[0], [5 * HELPER_WIDTH]])
 })

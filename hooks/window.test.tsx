@@ -6,6 +6,7 @@ import type { Everyone, Look } from '../types'
 import { CREWS } from './crews'
 import { test } from './patient'
 import { packOfTeam, packOfThing } from './packs'
+import { MARKETPLACE } from './stall'
 import { RACKS } from './window'
 
 const window = <S extends 'desktop' | 'terminal' | 'vscode' | 'mobile'>(surface: S, bodyColumns = 67, placement: 'dock' | 'widget' = 'dock') =>
@@ -115,6 +116,26 @@ test('everything there is has one card with its name and its own picture, for hi
   await ui.unmount()
 })
 
+test('a line leads to the marketplace, wherever there is something to pick, and only in the app', async ($, on) => {
+  engine(on)
+  const leads = async (ui: Pick<Mounted<'desktop', 'Pane'>, 'findAll'>): Promise<string[]> => (await ui.findAll({ type: 'Link' })).map(({ props }) => String(props.href))
+  const ui = await $.ui.mount(window('desktop'))
+  for (const tab of TABS) {
+    await go(ui, `tab-${tab}`)
+    expect(await leads(ui)).toEqual([MARKETPLACE])
+  }
+  await go(ui, 'side-animations')
+  expect(await leads(ui)).toEqual([MARKETPLACE])
+  await go(ui, 'side-settings')
+  expect(await leads(ui)).toEqual([])
+  await go(ui, 'side-cosmetics', 'tab-schedule')
+  expect(await leads(ui)).toEqual([])
+  await ui.unmount()
+  const inTerminal = await $.ui.mount(window('terminal'))
+  expect((await inTerminal.findAll({ type: 'Link' })).length).toBe(0)
+  await inTerminal.unmount()
+})
+
 test('a card puts a thing on, another in its place, and the same again takes it off', async ($, on) => {
   engine(on)
   const ui = await $.ui.mount(window('desktop'))
@@ -213,7 +234,7 @@ test('where there are whole looks all six are selected, and a click on one of th
 
 test('what he comes with is in two packs: the basic teams with all they wear, and everything else', async ($, on) => {
   engine(on)
-  for (const surface of ['desktop', 'terminal'] as const) {
+  for (const surface of ['desktop', 'vscode'] as const) {
     const ui = (await $.ui.mount(window(surface))) as Ui & { unmount: () => Promise<void> }
     const keysOf = async (kind: string): Promise<string[]> => (await buttons(ui, kind)).map(({ key = '' }) => key.slice(kind.length + 1))
     const names = async (kind: string): Promise<string[]> => (await buttons(ui, kind)).map(one => labelOf(one).replace(/, showing$| \(on\)$/, ''))
@@ -244,7 +265,7 @@ test('what he comes with is in two packs: the basic teams with all they wear, an
 
 test('one field finds costumes from every pack, animations and settings, and what was found does what it does elsewhere', async ($, on) => {
   engine(on)
-  for (const surface of ['desktop', 'terminal'] as const) {
+  for (const surface of ['desktop', 'vscode'] as const) {
     const ui = (await $.ui.mount(window(surface))) as Mounted<'desktop', 'Pane'>
     const names = async (kind: string): Promise<string[]> => (await buttons(ui, kind)).map(one => labelOf(one).replace(/, (showing|on now)$| \(on\)$/, ''))
     const says = async (text: string): Promise<boolean> => JSON.stringify([await ui.findAll({ type: 'Text' }), await ui.findAll({ type: 'Button' })]).includes(text)
@@ -469,7 +490,7 @@ test('whatever has an edge says how much room there is inside it on every side, 
 
 test('every tab can be drawn on every surface, with keys and names of their own, and is small enough to send', async ($, on) => {
   engine(on)
-  for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
+  for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
     const ui: Ui & { drawn: () => Promise<unknown>; unmount: () => Promise<void> } = await $.ui.mount(window(surface))
     await go(ui, 'tab-crews', `crew-${first[0]}`, 'star', `crew-${second[0]}`, 'star')
     for (const tab of TABS) {

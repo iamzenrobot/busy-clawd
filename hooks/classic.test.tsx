@@ -267,9 +267,12 @@ test('without colors he is solid there as well', async ($, on) => {
 
 test('what he is made of is picked in his wardrobe there too, and counts at once', async ($, on) => {
   const { clock } = engine(on, ON())
+  on('tool.call', () => ({ result: {} as never }))
   await $.session.start(START)
   const ui = paced(await $.ui.mount(band()))
   await begin($)
+  // At his computer: on his feet he is made of the same pieces either way.
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
   await pass(ui, clock, 600)
   const isQuarters = async (): Promise<boolean> => (await ui.findAll({ type: 'Text', in: 'clawd-0' })).every(({ text }) => [...text].every(one => ' ▀▄▌▐▚▞▘▝▖▗▛▜▙▟█'.includes(one)))
   expect(await isQuarters()).toBe(false)

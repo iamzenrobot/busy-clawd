@@ -1,23 +1,26 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On } from 'claude-code'
+import type { EngineInterface, On, RenderSurface } from 'claude-code'
 
 import type { Everyone, Look, Scope, Shown } from '../types'
+import { CAPS } from './caps'
 import { cells, inked } from './cells'
 import type { Run, Style } from './cells'
 import { favouritesNow, forgetLook, isSameEveryone, pickedNow, saveLook, SEASONAL, wearOn, wornByAll } from './closet'
 import { drawSettings, listSettings } from './controls'
 import { CREWS } from './crews'
 import type { Crew } from './crews'
+import { wearInTerminal, wornInTerminal } from './hatstand'
 import { dressPlace, standingNow } from './places'
-import { drawLines, drawPlanner, listLines, listPlanner, planner, stayAt } from './planner'
+import { drawLines, drawPlanner, listLines, listPlanner, planner } from './planner'
 import { amongFolds, drawPlaybill, listPlaybill, marked, playbill } from './playbill'
 import type { Playbill } from './playbill'
 import { BLUE, body, CLAY, eyes, GOLD, GREEN, INK, LEFT, legs, miniEyes, paint, pick, r, RED, stub } from './pixels'
 import type { Part } from './pixels'
-import { miniLegs, ownHat, worn } from './minis'
+import { coarseEyes, coarseMini, MINI_TOP, miniLegs, ownHat, worn } from './minis'
 import { lookAtOwn, ownNow } from './own'
 import { folderOf, HIS, ownPack, packOfTeam, packOfThing } from './packs'
 import type { Pack } from './packs'
+import { asChanged, isAsItWas } from './shelf'
 import { SHELVES } from './reels'
 import { frame } from './scenes'
 import { BESIDE, drawScopes, editedFrom, listScopes, PANEL, scopesOf } from './scopes'
@@ -25,7 +28,7 @@ import { finder, sorted } from './search'
 import type { Finds } from './search'
 import { settingsNow } from './settings'
 import type { Settings } from './settings'
-import { asYours, drawStall, gone, isOwn, listStall, stallFor } from './stall'
+import { asYours, drawMarketplace, drawStall, gone, isOwn, listStall, stallFor } from './stall'
 import { styleHere, terminal } from './terminal'
 import { dressOver, scheduledNow } from './timetable'
 import { dress, sew, timesFitted, WARDROBE } from './wardrobe'
@@ -35,6 +38,9 @@ import { dress, sew, timesFitted, WARDROBE } from './wardrobe'
  * that everything there is to put on, for all of them or for the one who is selected, one pack at a time. The next is what he does, with a tick for
  * each of his animations. The last is everything else there is to set, such as how many of the minis may be about, whether he
  * always moves, and how often he does things.
+ *
+ * In a terminal everyone wears one thing at most, from a short list of its own. So there are no tabs or packs, no favourites, nothing
+ * to schedule, and the same for all sessions.
  */
 
 const PANE = 'wardrobe'
@@ -73,13 +79,16 @@ async function changeAll($: EngineInterface, how: (now: Everyone) => Everyone, i
 }
 
 /** What was picked for a folder or a session. Until something is, they have on there what they wear in all sessions. */
-async function wornFor($: EngineInterface, scope: Scope): Promise<Everyone> {
+async function wornFor($: EngineInterface, scope: Scope, isTerminal: boolean): Promise<Everyone> {
+  if (isTerminal) return wornInTerminal($)
+
   return (scope === 'all' ? undefined : (await standingNow($))[scope]?.everyone) ?? wornByAll($)
 }
 /** The same for whichever sessions they are being dressed for. */
-async function change($: EngineInterface, scope: Scope, how: (now: Everyone) => Everyone, isThing = false): Promise<void> {
-  if (scope === 'all') await changeAll($, how, isThing)
-  else await dressPlace($, scope, how(await wornFor($, scope)))
+async function change($: EngineInterface, isTerminal: boolean, scope: Scope, how: (now: Everyone) => Everyone, isThing = false): Promise<void> {
+  if (isTerminal) await wearInTerminal($, how)
+  else if (scope === 'all') await changeAll($, how, isThing)
+  else await dressPlace($, scope, how(await wornFor($, scope, false)))
 }
 
 type Slot = keyof Look
@@ -196,18 +205,24 @@ const once = (key: string, draw: () => Figure): Figure => {
   return figure
 }
 const himIn = (look: Look): Figure => once(idOf(look), () => figureOf(standing(look)))
-/** A mini, standing, at its real size, with its own left side at `origin`. */
+/** A mini, standing, at its real size, with its own left side at `origin`. In a terminal it has to begin with a character, a pixel further on. */
 const miniStanding = (look: Look, who: number, origin = 0): readonly Part[] => {
   Object.assign(paint, { parts: [], origin, drop: 0, isBlinking: false, window: undefined, into: 1, lean: 0, shrug: 0, turned: 0 })
   const has = worn(look)
+  const color = pick([GOLD, GREEN, BLUE, RED, '#ee8fb4'], who - 1)
+  if (paint.isCoarse) {
+    coarseMini(MINI_TOP, color, has)
+    coarseEyes(MINI_TOP, 'open')
+    return paint.parts
+  }
   miniLegs(0)
   ;[0, 12].forEach(x => {
-    // Its left arm only just shows, and drawn coarsely its right one wouldn't.
-    r(x > 0 && paint.isCoarse ? 13 : x, 41, 2, 2, CLAY)
+    // Its left arm only just shows.
+    r(x, 41, 2, 2, CLAY)
     has?.arm(x, 41, x > 0)
   })
   r(1, 37, 12, 9, CLAY)
-  if (has === undefined) ownHat(1, 37, pick([GOLD, GREEN, BLUE, RED, '#ee8fb4'], who - 1))
+  if (has === undefined) ownHat(1, 37, color)
   else has.body(1, 37, 46)
   has?.face(4, 39)
   miniEyes().forEach(x => r(x, 39, 1, 2, INK))
@@ -271,9 +286,15 @@ const TABS = [
 ] as const
 /** On these there are whole teams, so all six of them are being dressed, and on the others only the one who is selected. */
 const forAll = (tab: Shown['tab']): boolean => tab === 'favourites' || tab === 'crews' || tab === 'schedule'
+/** The only pack in a terminal. */
+const HERE: Pack = { id: 'terminal', name: 'Terminal' }
 /** The teams in this pack, and what hangs in it. */
-const teamsIn = (pack: string): [id: string, Crew][] => Object.entries(CREWS).filter(([id]) => packOfTeam(id) === pack)
-const thingsIn = (slot: Slot, pack: string): [id: string, { readonly name: string }][] => Object.entries(RACKS[slot]).filter(([id]) => packOfThing(slot, id) === pack)
+const teamsIn = (pack: string): [id: string, Crew][] =>
+  Object.entries(CREWS)
+    .filter(([id]) => packOfTeam(id) === pack && isAsItWas('team', id))
+    .map(([id, { him, minis: [a, b, c, d, e], ...crew }]) => [id, { ...crew, him: asChanged(him), minis: [asChanged(a), asChanged(b), asChanged(c), asChanged(d), asChanged(e)] }])
+const thingsIn = (slot: Slot, pack: string): [id: string, { readonly name: string }][] =>
+  pack === HERE.id ? (slot === 'hat' ? Object.entries(CAPS).filter(([id]) => isAsItWas('hat', id)) : []) : Object.entries(RACKS[slot]).filter(([id]) => packOfThing(slot, id) === pack && isAsItWas(slot, id))
 const titleFor = (tab: Shown['tab']): string => TABS.find(([id]) => id === tab)?.[1] ?? ''
 const shown = atom({ plugin: 'busy-clawd', key: 'window' } as const, { tab: 'crews', who: 0 } as Shown)
 
@@ -297,7 +318,7 @@ const nameOf = (everyone: Everyone): string =>
     : (teamOf(everyone)?.name ?? (namesOf(everyone.him).slice(0, 2).join(', ') || 'Just the minis'))
 /** Every different look in the crews of a pack for him or for a mini, and each costume of its own. A crew whose minis aren't all alike has its number on each. */
 const setsFor = (who: number, pack: string): { key: string; name: string; also?: string | undefined; look: Look }[] => {
-  const isHis = folderOf(pack) === null
+  const isHis = pack === HERE.id || folderOf(pack) === null
   const seen = new Set<string>()
   const isNew = (look: Look): boolean => !seen.has(idOf(look)) && seen.add(idOf(look)) !== undefined
   // A costume is in every slot that it has something for.
@@ -330,7 +351,10 @@ const cardsOf = (now: Everyone, favourites: readonly Everyone[], { tab, who }: P
       wear: before => withLook(before, who, set),
     }))
 
-  return thingsIn(tab, pack).map(([id, { name }]) => ({
+  // In a terminal some of what is somebody's own is only for him.
+  const all = thingsIn(tab, pack).filter(([id]) => pack !== HERE.id || who === 0 || CAPS[id]?.onMini !== undefined)
+
+  return all.map(([id, { name }]) => ({
     key: `${tab}-${id}`,
     name,
     isOn: look[tab] === id,
@@ -356,7 +380,7 @@ type Found = { tab: Shown['tab']; title: string; cards: Card[]; more: number }
 /** Everything to put on that is called this, from all packs, by the tab it is on. */
 const foundIn = (finds: Finds, packs: readonly Pack[], now: Everyone, who: number, photoSize: number): Found[] =>
   KINDS.flatMap(([tab, word]) => {
-    const all = packs.flatMap(({ id, name: pack }) => cardsOf(now, [], { tab, who }, id, photoSize).map(card => ({ ...card, name: folderOf(id) === null ? card.name : `${card.name} (${pack})`, says: [card.name, card.also, word, titleFor(tab), pack] })))
+    const all = packs.flatMap(({ id, name: pack }) => cardsOf(now, [], { tab, who }, id, photoSize).map(card => ({ ...card, name: id === HERE.id || folderOf(id) === null ? card.name : `${card.name} (${pack})`, says: [card.name, card.also, word, titleFor(tab), pack] })))
     const cards = sorted(all.filter(({ says }) => finds(...says)), ({ says: [name] }) => finds(name))
 
     return cards.length === 0 ? [] : [{ tab, title: titleFor(tab), cards: cards.slice(0, MOST_FOUND), more: Math.max(0, cards.length - MOST_FOUND) }]
@@ -364,11 +388,11 @@ const foundIn = (finds: Finds, packs: readonly Pack[], now: Everyone, who: numbe
 
 /** All that was found, wherever it is: tabs, things to wear, animations and settings. */
 type Everything = { tabs: (typeof TABS)[number][]; costumes: Found[]; folds: Playbill; moreFolds: number; groups: Settings['groups']; isNothing: boolean }
-async function findAll($: EngineInterface, finds: Finds, packs: readonly Pack[], now: Everyone, who: number, photoSize: number, goTo: (kind: string) => Promise<unknown>, isTerminal: boolean): Promise<Everything> {
-  const tabs = TABS.filter(([, title]) => finds(title))
+async function findAll($: EngineInterface, finds: Finds, tabsHere: readonly (typeof TABS)[number][], packs: readonly Pack[], now: Everyone, who: number, photoSize: number, goTo: (kind: string) => Promise<unknown>, surface: RenderSurface): Promise<Everything> {
+  const tabs = tabsHere.filter(([, title]) => finds(title))
   const costumes = foundIn(finds, packs, now, who, photoSize)
   const { folds, more: moreFolds } = amongFolds(await playbill($, SHELVES.map(({ kind }) => kind.id), goTo), finds, goTo, MOST_FOUND)
-  const groups = (await settingsNow($, isTerminal)).groups.flatMap(({ title, settings }) => {
+  const groups = (await settingsNow($, surface)).groups.flatMap(({ title, settings }) => {
     const its = settings.filter(one => finds(one.title, title, one.hint, 'setting', ...('choices' in one ? one.choices.map(({ name }) => name) : [])))
 
     return its.length === 0 ? [] : [{ title, settings: its }]
@@ -424,20 +448,24 @@ const hasField = (Input: unknown): boolean => Input !== undefined
 export function hangWardrobe(on: On): void {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const view = await read($, shown)
+    // Where they are being dressed for. Of a terminal there may be something to see elsewhere, such as on a phone.
+    const isTerminal = e.surface === 'terminal' || terminal.isHere
     const places = await standingNow($)
-    const scope = editedFrom(places, view.scope)
-    const now = await wornFor($, scope)
-    const favourites = await favouritesNow($)
+    const scope = isTerminal ? 'all' : editedFrom(places, view.scope)
+    const now = await wornFor($, scope, isTerminal)
+    const favourites = isTerminal ? [] : await favouritesNow($)
     const scopes = scopesOf($, places, scope, now, scope => update($, shown, before => ({ ...before, scope })))
-    const { tab, who } = view
+    const { who } = view
     const { typed, round } = view.search ?? { typed: '', round: 0 }
     const finds = finder(typed)
     // What was found takes the place of all three sides, and whichever of them is gone to ends that.
     const side = finds === undefined ? sideOf(view) : undefined
-    const isForAll = finds === undefined && forAll(tab)
     const mine = await ownNow($)
-    const packs: readonly Pack[] = [...HIS, ...mine.packs.map(({ id, name }) => ({ id: ownPack(id), name }))]
-    const pack = packs.find(({ id }) => id === view.pack)?.id ?? 'basic'
+    const packs: readonly Pack[] = isTerminal ? [HERE] : [...HIS, ...mine.packs.map(({ id, name }) => ({ id: ownPack(id), name }))]
+    const pack = packs.find(({ id }) => id === view.pack)?.id ?? (isTerminal ? HERE.id : 'basic')
+    const tabs = isTerminal ? TABS.filter(([id]) => id === 'hat') : TABS
+    const tab = tabs.find(([id]) => id === view.tab)?.[0] ?? 'hat'
+    const isForAll = finds === undefined && forAll(tab)
     const show = (next: Partial<Shown>) => () => update($, shown, before => ({ ...before, ...next }))
     const goTo = (next: Partial<Shown>) => () => update($, shown, before => ({ ...before, ...next, ...(typed !== '' && cleared(before)) }))
     // What is typed isn't handed back to the field: it has it already, and a letter that was typed since would be gone again.
@@ -453,27 +481,23 @@ export function hangWardrobe(on: On): void {
     const isSaved = favourites.some(one => idOfAll(one) === idOfAll(now))
     const undress = `Undress ${who === 0 ? 'Clawd' : `mini ${who}`}`
     const star = isSaved ? '★ Remove from favourites' : '☆ Save this look'
-    const keepOrDrop = async (): Promise<void> => {
-      await (isSaved ? forgetLook($, now) : saveLook($, now))
-      // There may be one more or one less before it now, and what comes after it is to undress.
-      void stayAt($, 'star')
-    }
+    const keepOrDrop = (): Promise<void> => (isSaved ? forgetLook($, now) : saveLook($, now))
     const columns = e.props.bodyColumns
     const isNarrow = columns < NARROW
-    const cards = cardsOf(now, favourites, view, pack, isNarrow ? 4 / 3 : 2)
+    const cards = cardsOf(now, favourites, { tab, who }, pack, isNarrow ? 4 / 3 : 2)
     const isPlanning = tab === 'schedule'
     // What is saved or scheduled may be from any of them.
-    const choice = isPlanning || tab === 'favourites' ? [] : packs.map(({ id, name }) => ({ key: `pack-${id}`, name, isShowing: id === pack, press: show({ pack: id }) }))
+    const choice = isPlanning || tab === 'favourites' || packs.length === 1 ? [] : packs.map(({ id, name }) => ({ key: `pack-${id}`, name, isShowing: id === pack, press: show({ pack: id }) }))
     const plans = await planner($, now, favourites, nameOf)
     // The schedule is for all sessions, so what it says of today only goes with those.
-    const lines = scope === 'all' ? plans.lines : []
-    const undressAll = (): Promise<void> => (scope === 'all' ? wearOn($, NOBODY) : change($, scope, () => NOBODY))
-    const own = stallFor($, mine, side === 'animations' ? 'animations' : side !== 'cosmetics' ? undefined : tab === 'crews' ? 'teams' : isForAll ? undefined : 'costumes', folderOf(pack), e.surface)
+    const lines = scope === 'all' && !isTerminal ? plans.lines : []
+    const undressAll = (): Promise<void> => (scope === 'all' && !isTerminal ? wearOn($, NOBODY) : change($, isTerminal, scope, () => NOBODY))
+    const own = stallFor($, mine, side === 'animations' ? 'animations' : side !== 'cosmetics' ? undefined : tab === 'crews' ? 'teams' : isForAll ? undefined : 'costumes', isTerminal ? '' : folderOf(pack), e.surface)
     const none = tab === 'favourites' ? 'None yet. Dress them up and press ☆ Save this look.' : `There are no ${titleFor(tab).toLowerCase()} in this pack.`
     const turnOver = (kind: string) => update($, shown, ({ open = [], ...before }) => ({ ...before, open: open.includes(kind) ? open.filter(one => one !== kind) : [...open, kind] }))
     const folds = side === 'animations' ? await playbill($, view.open ?? [], turnOver) : undefined
-    const settings = side === 'settings' ? await settingsNow($, e.surface === 'terminal') : undefined
-    const found = finds === undefined ? undefined : await findAll($, finds, packs, now, who, isNarrow ? 4 / 3 : 2, kind => goTo({ side: 'animations', open: [kind] })(), e.surface === 'terminal')
+    const settings = side === 'settings' ? await settingsNow($, e.surface) : undefined
+    const found = finds === undefined ? undefined : await findAll($, finds, tabs, packs, now, who, isNarrow ? 4 / 3 : 2, kind => goTo({ side: 'animations', open: [kind] })(), e.surface)
     const nothing = `Nothing is called “${typed.trim()}”.`
     const canHold = await hasPictures($)
 
@@ -481,19 +505,19 @@ export function hangWardrobe(on: On): void {
     if (e.surface !== 'desktop' || !canHold) {
       const { Box, Button, Input, Text } = $.ui.resolve(e)
       const { isFocused, placement } = e.props
-      const isTerminal = e.surface === 'terminal'
-      const isInline = isTerminal && placement === 'inline'
+      const hasKeys = e.surface === 'terminal'
+      const isInline = hasKeys && placement === 'inline'
       const keepOrUndress = (
-        <Box {...(isInline ? { flexWrap: 'wrap', columnGap: 2 } : { flexDirection: 'column' })} marginTop={isTerminal ? 1 : 0}>
-          {isAnyoneDressed && <Button key="star" plain label={star} onPress={keepOrDrop} />}
+        <Box {...(isInline ? { flexWrap: 'wrap', columnGap: 2 } : { flexDirection: 'column' })} marginTop={hasKeys ? 1 : 0}>
+          {isAnyoneDressed && !isTerminal && <Button key="star" plain label={star} onPress={keepOrDrop} />}
           {/* In a terminal it stays when it is done, or a second Enter would undress everyone. */}
-          {(isTerminal ? isAnyoneDressed && !isForAll : isUndressable) && <Button key="undress" plain label={undress} onPress={() => change($, scope, before => withLook(before, who, {}))} />}
+          {(hasKeys ? isAnyoneDressed && !isForAll : isUndressable) && <Button key="undress" plain label={undress} onPress={() => change($, isTerminal, scope, before => withLook(before, who, {}))} />}
           {isAnyoneDressed && <Button key="undress-all" plain label="Undress everyone" onPress={undressAll} />}
         </Box>
       )
       // Beside the chat it is in front of him, and there is room to show whom it dresses, or what he is made of. Above the message box he stands on top of it.
-      const shows = side === 'settings' ? atWork : side === 'cosmetics' ? () => (isForAll ? standing(now.him) : who === 0 ? standing(look) : miniStanding(look, who, 18)) : undefined
-      const rows = isTerminal && placement === 'dock' && shows !== undefined ? inCharacters(shows, await styleHere($)) : []
+      const shows = side === 'settings' ? atWork : side === 'cosmetics' ? () => (isForAll ? standing(now.him) : who === 0 ? standing(look) : miniStanding(look, who, 19)) : undefined
+      const rows = hasKeys && placement === 'dock' && shows !== undefined ? inCharacters(shows, await styleHere($)) : []
       const picture = rows.map(row => (
         <Box height={1}>
           {row.map(inked).map(({ text, ...colors }) => (
@@ -503,7 +527,7 @@ export function hangWardrobe(on: On): void {
       ))
       const top = (
         <Box flexDirection="column">
-          {isTerminal && <Text dimColor>{isFocused ? 'Tab: next  Enter: pick  Esc: close' : 'Click, or press ctrl+x tab for the keys'}</Text>}
+          {hasKeys && <Text dimColor>{isFocused ? 'Tab: next  Enter: pick  Esc: close' : 'Click, or press ctrl+x tab for the keys'}</Text>}
           <Box flexWrap="wrap" columnGap={2} marginBottom={side === 'animations' || (rows.length > 0 && side === 'cosmetics') ? 0 : 1}>
             {SIDES.map(([id, title]) => (
               <Button key={`side-${id}`} plain label={marked(title, id === side)} onPress={goTo({ side: id })} />
@@ -524,7 +548,7 @@ export function hangWardrobe(on: On): void {
           </Text>
         </Box>
       )
-      const listed = ({ key, name, isOn, wear, isThing }: Card) => <Button key={key} plain label={marked(name, isOn)} onPress={() => change($, scope, wear, isThing)} />
+      const listed = ({ key, name, isOn, wear, isThing }: Card) => <Button key={key} plain label={marked(name, isOn)} onPress={() => change($, isTerminal, scope, wear, isThing)} />
       const flow = isInline ? ({ flexWrap: 'wrap', columnGap: 2 } as const) : ({ flexDirection: 'column' } as const)
       if (found !== undefined) {
         const { tabs, costumes, folds, moreFolds, groups, isNothing } = found
@@ -549,9 +573,9 @@ export function hangWardrobe(on: On): void {
                 {more > 0 && <Text dimColor>{`and ${more} more`}</Text>}
               </Box>
             ))}
-            {folds.length > 0 && listPlaybill({ Box, Button, Text }, folds, isTerminal)}
+            {folds.length > 0 && listPlaybill({ Box, Button, Text }, folds, hasKeys)}
             {moreFolds > 0 && <Text dimColor>{`and ${moreFolds} more`}</Text>}
-            {groups.length > 0 && <Box marginTop={1}>{listSettings({ Box, Button, Text }, { groups }, { columns, isTerminal, isShort: isInline, isOld: !canHold })}</Box>}
+            {groups.length > 0 && <Box marginTop={1}>{listSettings({ Box, Button, Text }, { groups }, { columns, isTerminal: hasKeys, isShort: isInline, isOld: !canHold })}</Box>}
           </Box>
         )
       }
@@ -561,9 +585,9 @@ export function hangWardrobe(on: On): void {
             {top}
             {picture}
             {listStall({ Box, Button, Text }, own)}
-            {folds !== undefined && listPlaybill({ Box, Button, Text }, folds, isTerminal)}
+            {folds !== undefined && listPlaybill({ Box, Button, Text }, folds, hasKeys)}
             {settings !== undefined && (
-              <Box marginTop={rows.length > 0 ? 1 : 0}>{listSettings({ Box, Button, Text }, settings, { columns, isTerminal, isShort: isInline, isOld: !canHold })}</Box>
+              <Box marginTop={rows.length > 0 ? 1 : 0}>{listSettings({ Box, Button, Text }, settings, { columns, isTerminal: hasKeys, isShort: isInline, isOld: !canHold })}</Box>
             )}
           </Box>
         )
@@ -572,16 +596,18 @@ export function hangWardrobe(on: On): void {
       return (
         <Box flexDirection="column">
           {top}
-          {listScopes({ Box, Button, Text }, scopes)}
+          {!isTerminal && listScopes({ Box, Button, Text }, scopes)}
           {picture}
           {people}
           {lines.length > 0 && listLines({ Box, Button, Text }, plans)}
-          {!isTerminal && keepOrUndress}
-          <Box flexWrap="wrap" columnGap={2} marginTop={1}>
-            {TABS.map(([id, title]) => (
-              <Button key={`tab-${id}`} plain label={marked(title, id === tab)} onPress={show({ tab: id })} />
-            ))}
-          </Box>
+          {!hasKeys && keepOrUndress}
+          {tabs.length > 1 && (
+            <Box flexWrap="wrap" columnGap={2} marginTop={1}>
+              {tabs.map(([id, title]) => (
+                <Button key={`tab-${id}`} plain label={marked(title, id === tab)} onPress={show({ tab: id })} />
+              ))}
+            </Box>
+          )}
           {choice.length > 0 && (
             <Box flexWrap="wrap" columnGap={2}>
               {choice.map(({ key, name, isShowing, press }) => (
@@ -599,12 +625,12 @@ export function hangWardrobe(on: On): void {
             </Box>
           )}
           {/* These come and go, and a terminal goes by how many buttons come before the one that has the keys. */}
-          {isTerminal && keepOrUndress}
+          {hasKeys && keepOrUndress}
         </Box>
       )
     }
 
-    const { Box, Button, Input, Svg, Text } = $.ui.resolve(e)
+    const { Box, Button, Input, Link, Svg, Text } = $.ui.resolve(e)
     if (e.props.placement === 'widget') {
       return (
         <Box flexDirection="column" alignItems="center">
@@ -668,7 +694,7 @@ export function hangWardrobe(on: On): void {
     const gallery = (cards: readonly Card[], width: number) => (
       <Box flexWrap="wrap" gap={GAP}>
         {cards.map(({ key, name, isOn, picture, wear, isThing }) => (
-          <Button key={key} plain label={isOn ? `${name}, on now` : name} onPress={() => change($, scope, wear, isThing)}>
+          <Button key={key} plain label={isOn ? `${name}, on now` : name} onPress={() => change($, false, scope, wear, isThing)}>
             <Box width={width} flexDirection="column" alignItems="center" borderStyle="round" borderColor={isOn ? 'claude' : CLEAR} paddingX={0} paddingTop={0.8} paddingBottom={0.6}>
               <Svg {...picture()} alt="" />
               <Box flexDirection="column" alignItems="center" marginTop={0.6}>
@@ -742,6 +768,7 @@ export function hangWardrobe(on: On): void {
           {sides}
           {field}
           {drawStall({ Box, Button, Text }, own)}
+          {folds !== undefined && drawMarketplace({ Box, Link, Text })}
           {folds !== undefined && drawPlaybill({ Box, Button, Svg, Text }, { cardWidth, linesOf, columns, isNarrow }, folds)}
           {settings !== undefined && drawSettings({ Box, Button, Text }, settings, { columns, isNarrow })}
         </Box>
@@ -770,7 +797,7 @@ export function hangWardrobe(on: On): void {
           {isAnyoneDressed && <Button key="star" plain dimColor label={star} onPress={keepOrDrop} />}
           {isAnyoneDressed && (
             <Box flexWrap="wrap" justifyContent="center" columnGap={1.5} rowGap={0.4}>
-              {isUndressable && <Button key="undress" plain dimColor label={undress} onPress={() => change($, scope, before => withLook(before, who, {}))} />}
+              {isUndressable && <Button key="undress" plain dimColor label={undress} onPress={() => change($, false, scope, before => withLook(before, who, {}))} />}
               <Button key="undress-all" plain dimColor label="Undress everyone" onPress={undressAll} />
             </Box>
           )}
@@ -799,6 +826,7 @@ export function hangWardrobe(on: On): void {
           </Box>
         )}
         {drawStall({ Box, Button, Text }, own)}
+        {!isPlanning && drawMarketplace({ Box, Link, Text })}
         {isPlanning && drawPlanner({ Box, Button, Svg, Text }, { photoOf, cardWidth, linesOf, columns, isNarrow }, plans)}
         {!isPlanning && cards.length === 0 && (
           <Box justifyContent="center">

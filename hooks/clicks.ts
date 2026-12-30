@@ -3,8 +3,9 @@ import type { ClientPointerEvent } from 'claude-code'
 import { IDLES } from './idles'
 import { FRAMES_PER_TICK, hasMoment, isAtNote, isAway, isNapping, timeOf, wake } from './motion'
 import type { Live } from './motion'
+import { coarseEyes, MINI_TOP } from './minis'
 import { LIES } from './nap'
-import { CLAY, clicked, dressed, eyes, HAND, HEIGHT, INK, LEFT, LINE, miniEyes, paint, put } from './pixels'
+import { CLAY, clicked, dressed, eyes, HAND, HEIGHT, INK, LEFT, LINE, miniEyes, paint, put, STEP } from './pixels'
 import { frame, HELPER_WIDTH, isScreenAct, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
 import type { Idle, Part, Scene } from './scenes'
 import { isNoticing } from './trying'
@@ -262,7 +263,8 @@ const drawHim = (hello: Hello, isStill: boolean, left: number, y: number, gap: n
   if (hello.isPeeking === true) {
     // Once there is something else for him, both of them open.
     if (letGo !== undefined) return false
-    eyes(left, y, isStill || (frames >= LID && frames < PEEK - LID) ? 'peek' : 'stir', gap)
+    // A terminal has nothing between an eye that is shut and one that is open.
+    eyes(left, y, isStill || paint.isCoarse || (frames >= LID && frames < PEEK - LID) ? 'peek' : 'stir', gap)
 
     return true
   }
@@ -292,26 +294,30 @@ const drawMini = (hello: Hello, isStill: boolean): boolean => {
   const turn = isStill ? 0 : turnOf(hello)
   const smile = (by: number): void =>
     miniEyes().forEach(eye => {
-      // That small, a smile would only be a smudge.
-      if (paint.isCoarse) return put(eye, top + 2, 1, 2, INK)
       const q = eye - by
       put(q - 1, top + 3, 1, 1, INK)
       put(q, top + 2, 1, 1, INK)
       put(q + 1, top + 3, 1, 1, INK)
     })
-  if (isStill && frames >= 0) {
+  if (isStill && frames >= 0 && paint.isCoarse) coarseEyes(MINI_TOP, 'happy')
+  else if (isStill && frames >= 0) {
     clicked.face?.(4, top + 2)
     smile(0)
   }
   if (isStill) return frames >= 0
-  const by = half(armOf(hello) / 2)
+  // In a terminal it goes by whole steps, from the keys up, wherever it was over them.
+  const by = paint.isCoarse ? STEP * Math.round(armOf(hello) / 4.5) : half(armOf(hello) / 2)
   clicked.arm?.forEach(at => {
     const piece = paint.parts[at]
-    if (piece !== undefined) paint.parts[at] = [piece[0], piece[1] - by, piece[2], piece[3], piece[4]]
+    if (piece !== undefined) paint.parts[at] = [piece[0], paint.isCoarse ? Math.min(piece[1], HEIGHT - 2 * STEP - by) : piece[1] - by, piece[2], piece[3], piece[4]]
   })
   clicked.sew?.(by)
   // One that has just finished has its own smile.
   if (turn === 0 || letGo?.isAll === true) return false
+  if (paint.isCoarse) {
+    coarseEyes(MINI_TOP, turn === 1 ? 'happy' : 'open')
+    return true
+  }
   clicked.face?.(half(4 - turn), top + 2)
   if (turn === 1) smile(1)
   else miniEyes().forEach(q => put(half(q - turn), top + 2, 1, 2, INK))

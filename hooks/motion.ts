@@ -2,9 +2,10 @@ import type { Dials, Doing, Everyone, Look, Mail, Shell, Spent } from '../types'
 import { ARRIVALS } from './arrivals'
 import type { JobKind } from './aside'
 import { isAtDrinks, LEAVES_IN, STILL_BAR, TOASTED } from './bar'
-import { canGetOff, canLookUp, GIVES_OUT, HOPS, isGesturing, LAST_PRESS, ROUND, SHIELD_IS_UP, showsEnd, sitsStill, THROUGH, TRY } from './cases'
+import { canGetOff, canLookUp, GIVES_OUT, HOPS, isGesturing, LAST_PRESS, ROUND, SHIELD_IS_UP, showsEnd, sitsStill, STILL_SHOVE, THROUGH, TRY } from './cases'
 import type { LeftOn, Press } from './cases'
 import { idlesIn, tenthsOf } from './dials'
+import { FALLS } from './held'
 import { holdsWork, isReading, LETTER, MESSAGE } from './mail'
 import type { Plane, Reading, Show } from './mail'
 import { IDLE, IDLES, OWN } from './idles'
@@ -14,9 +15,9 @@ import { NOTE_LASTS, TAKES_IT, WAKES_HIM } from './note'
 import type { Note } from './note'
 import { LANDS, PHONE_LASTS } from './phone'
 import { seatFor } from './mouse'
-import { isTicked, pickPlace, tickedOf } from './repertoire'
+import { fits, isTicked, pickPlace, tickedOf } from './repertoire'
 import type { Chosen, Kind } from './repertoire'
-import { CHEER, computerAt, handsRest, HEIGHT, HELPER_WIDTH, isAtComputer, isScreenAct, isSitting, JUMP, MOST_HELPERS, restOf, STANDS_UP } from './scenes'
+import { CHEER, computerAt, handsRest, HEIGHT, HELPER_WIDTH, isAtComputer, isScreenAct, isSitting, JUMP, letGoAsleep, MOST_HELPERS, restOf, STANDS_UP } from './scenes'
 import type { Between, Helper, Idle, Rising, Scene, Shown } from './scenes'
 import { isTwelve, QUIET, untilText } from './spent'
 import { isEnding, swarmOn } from './swarm'
@@ -147,7 +148,7 @@ export const nextLook = (stays: readonly number[], leaves: readonly number[] = [
 /**
  * A helper on the move: how far it has come up, walked and ducked, in frames, and between which places. One that `awaits` a
  * message stays down until it gets there. `changing` is how far it is with going down and coming up in something else.
- * `isTall` is one with something on its head, or on its laptop, so that it has further to go.
+ * `isTall` is one with something on its head, or on its laptop, so that it has further to go. In a terminal they all are.
  */
 export type Mini = Helper & { from: number; to: number; risen: number; walked: number; ducked: number; lids: Lids; awaits?: boolean; look: number; wears: Look; changing?: number; isTall?: boolean }
 export const newMini = ({ doing, helpers, tiny, wants }: Pick<Live, 'doing' | 'helpers' | 'tiny' | 'wants'>, id: number): Mini => {
@@ -162,6 +163,8 @@ export type Small = Tiny & { risen: number; ducked: number; lids: Lids; isSwept?
 const newSmall = ({ id, of }: { id: number; of: number }): Small => ({ id, of, age: 0, risen: 0, ducked: 0, drop: TINY_HEIGHT, lids: lids() })
 export type Live = {
   doing: Doing
+  /** Whether he is in a terminal, where he is too small for some of what he does. */
+  isInTerminal?: boolean
   wanted: Scene
   scene: Scene
   since: number
@@ -256,9 +259,10 @@ export type Live = {
   /**
    * The note on his forehead: for how many frames it has been coming, and once it has gone off how far he is with it, for how
    * long it has been flapping, both in tenths of a second, and for how many frames he has been leaving off for something else.
-   * `calls` is how often one went off so far.
+   * `calls` is how often one went off so far. In a terminal he has it in his hand, and lets go of it as he falls asleep: it `lies` there until
+   * he has picked it up again.
    */
-  note?: { on: number; t?: number; flaps: number; away: number }
+  note?: { on: number; t?: number; flaps: number; away: number; lies?: number }
   calls: number
   /** A message from the person's phone: how far it is, in tenths of a second, and for how many frames it has waited, or been going away for something else. */
   phone?: { t: number; waits: number; ducked: number }
@@ -648,7 +652,7 @@ const passTime = (live: Live, isWatched: boolean, room: number): void => {
   else if (isWatched) {
     const { lately, chosen } = live
     // With few of them ticked, what he did lately may be all there is.
-    const can = (one: Pastime): boolean => !isInWay(live, one)
+    const can = (one: Pastime): boolean => !isInWay(live, one) && fits(live.isInTerminal)(one)
     const which = pickPlace(IDLE, chosen, undefined, one => !lately.includes(IDLES.indexOf(one)) && can(one)) ?? pickPlace(IDLE, chosen, IDLES[lately[0] ?? -1]?.id, can)
     if (which === undefined) return
     // He only goes where the minis would be while there are none.
@@ -669,7 +673,7 @@ const beSilly = (live: Live, isWatched: boolean): void => {
     return
   }
   const one = SILLIES[doing.silly ?? -1]
-  if (one === undefined || live.dials.silly === 'never' || !isTicked(SILLY, one, live.chosen) || !hasThought(scene) || wanted !== scene || !isSameSeat(live) || (one.isAtDesk === true && scene === 'ponder')) return
+  if (one === undefined || !fits(live.isInTerminal)(one) || live.dials.silly === 'never' || !isTicked(SILLY, one, live.chosen) || !hasThought(scene) || wanted !== scene || !isSameSeat(live) || (one.isAtDesk === true && scene === 'ponder')) return
   if (live.finishing !== undefined || live.stop !== undefined || live.show !== undefined || live.isChanging === true || isNoticing(live)) return
   if (untilSilly > 0) live.untilSilly -= 1
   else if (isWatched) live.silly = { which: doing.silly ?? 0, t: 0 }
@@ -856,7 +860,7 @@ const keepTime = (live: Live, isStill: boolean): void => {
   const isUp = isOn && !isInHisWay && hasAlarm(live) && (live.clock > 0 || live.since >= clockComes(live))
   if (live.swap === undefined || isDressing(live)) live.clock = Math.max(0, Math.min(CLOCK_UP, live.clock + (isUp ? 1 : -CLOCK_GOES)))
   // As it begins to ring he only goes on until there is something on his page for him to look at.
-  const isAtKey = live.rung === undefined || (live.rung < CLEARS && live.shown?.act === 'zeds' && !isWritten(live.shown.t, computerAt(live.computer).place.glass))
+  const isAtKey = live.rung === undefined || (live.rung < CLEARS && live.shown?.act === 'zeds' && !isWritten(live.shown.t, computerAt(live.computer).place.glass, live.isInTerminal))
   if (live.scene === 'nap' && live.swap === undefined && live.finishing === undefined && isAtKey && live.shown?.act === 'zeds' && (live.shown.t < 0 || live.since >= -BEFORE_KEY)) {
     // He may be at it for days, so that is counted in whole pictures, or it would be a little off in the end.
     live.shown.t = Math.round(live.shown.t * FRAMES_PER_TICK + 1) / FRAMES_PER_TICK
@@ -931,6 +935,14 @@ const leaveOn = (live: Live, isStill: boolean): void => {
   if (leftOn.ducked > 0 || !isOnFeet(live) || scene === 'bar' || isTaken || (leftOn.over ?? 0) >= showsEnd(leftOn.how)) leftOn.ducked += 1
   if (leftOn.ducked >= DUCK || (isStill && leftOn.ducked > 0)) delete live.leftOn
 }
+/**
+ * One frame of the note in a terminal, where he has it in his hand: on the floor while he sleeps, and on its way back once he is up, which may be from one
+ * frame to the next. Before he has turned up he has none.
+ */
+const picksUp = ({ scene, since, aloft, arriving, swap = 0 }: Live, note: NonNullable<Live['note']>, isStill: boolean): void => {
+  note.lies = scene === 'sleep' ? letGoAsleep(since, aloft / ALOFT) : isStill || swap >= DUCK ? 0 : Math.max(0, (note.lies ?? 0) - 1 / (FALLS * FRAMES_PER_TICK))
+  if (arriving !== undefined && arriving.up === undefined) note.on = 0
+}
 /** Frames the note takes to come or to go, and for how many tenths of a second it flaps at most while his hands are full. */
 const STICKS = 8
 const FLAPS_FOR = 25
@@ -946,6 +958,7 @@ const minds = (live: Live, isStill: boolean): void => {
     return
   }
   const { note } = live
+  if (live.isInTerminal === true) picksUp(live, note, isStill)
   if (note.t === undefined) {
     note.on = isStill ? (isOn ? STICKS : 0) : Math.max(0, Math.min(STICKS, note.on + (isOn ? 1 : -1)))
     if (!isOn && note.on === 0) delete live.note
@@ -999,7 +1012,7 @@ const rings = (live: Live, isStill: boolean): void => {
 }
 /** The note as it is to be drawn. */
 const noteOf = (live: Live): Note | undefined =>
-  live.note && { on: live.note.on / STICKS, t: live.note.t, flaps: live.note.flaps, isFree: isAtNote(live), into: 1 - stroll(live.note.away / ALOFT), stays: live.doing.note === true }
+  live.note && { on: live.note.on / STICKS, t: live.note.t, flaps: live.note.flaps, isFree: isAtNote(live), into: 1 - stroll(live.note.away / ALOFT), stays: live.doing.note === true, ...(live.note.lies !== undefined && { lies: live.note.lies }) }
 /** Whether he has on what he is to wear, and at the bar the two beside him as well: they go down and come up with him. */
 const isDressed = ({ outfit, wants, scene, guests: [first, second] }: Live): boolean =>
   isSameLook(outfit, wants.him) && (scene !== 'bar' || (isSameLook(first, wants.minis[0]) && isSameLook(second, wants.minis[1])))
@@ -1213,7 +1226,7 @@ export const move = (live: Live, room: number, isStill: boolean): void => {
     }
     helper.isHidden = helper.risen === 0
     // It is only measured before it goes, or it would jump if that changed on the way.
-    if ((helper.drop ?? 0) === 0 || helper.risen <= 1 || helper.changing === DUCK) helper.isTall = !isSameLook(helper.wears, NOTHING) || live.tiny.some(({ of, seat }) => of === helper.id && seat !== undefined)
+    if ((helper.drop ?? 0) === 0 || helper.risen <= 1 || helper.changing === DUCK) helper.isTall = live.isInTerminal === true || !isSameLook(helper.wears, NOTHING) || live.tiny.some(({ of, seat }) => of === helper.id && seat !== undefined)
     const height = helper.isTall === true ? DRESSED_HEIGHT : HELPER_HEIGHT
     helper.drop = height * (helper.ducked > 0 ? duck(Math.min(1, helper.ducked / DUCK)) : helper.changing !== undefined ? downAt(helper.changing) : 1 - popUp(helper.risen / RISE))
     helper.stride = helper.walked < WALK ? 1 + (Math.floor(helper.walked / 3) % 2) : 0
@@ -1250,7 +1263,7 @@ export const isMoving = (live: Live): boolean =>
   live.planes.length > 0 ||
   isGesturing(live.scene, live.since) ||
   live.phone !== undefined ||
-  (live.note !== undefined && (live.note.t !== undefined || live.note.on < STICKS)) ||
+  (live.note !== undefined && (live.note.t !== undefined || live.note.on < STICKS || (live.scene !== 'sleep' && (live.note.lies ?? 0) > 0))) ||
   (live.leftOn !== undefined && (live.leftOn.risen < RISE || live.leftOn.ducked > 0 || live.leftOn.over !== undefined || live.leftOn.news !== undefined)) ||
   live.idle !== undefined ||
   live.silly !== undefined ||
@@ -1320,9 +1333,13 @@ export const putsOffArriving = (live: Live): boolean => {
 export const stillOf = (live: Live): Between => {
   const { cap, cocoa, leftOn, show, outfit, clock, guests, note, mouse } = betweenOf(live)
 
-  return { beat: 0, isResting: true, show, cap, cocoa, outfit, clock, guests, note, mouse, trying: tryingOf(live, true), cheer: -1, press: { n: 0, p: 0, up: 1, sat: 1 }, leftOn: leftOn && { ...leftOn, t: 18, ...(leftOn.over !== undefined && { over: 5 }) } }
+  return { beat: 0, isResting: true, show, cap, cocoa, outfit, clock, guests, note, mouse, trying: tryingOf(live, true), cheer: -1, press: { ...(live.isInTerminal === true ? STILL_SHOVE : { n: 0, p: 0 }), up: 1, sat: 1 }, leftOn: leftOn && { ...leftOn, t: 18, ...(leftOn.over !== undefined && { over: 5 }) } }
 }
 
 /** How far down behind the message box he is himself. */
-export const dropOf = ({ swap }: Live): number =>
-  swap === undefined ? 0 : HEIGHT * downAt(swap)
+export const dropOf = ({ swap, isInTerminal }: Live): number => {
+  const down = swap === undefined ? 0 : HEIGHT * downAt(swap)
+
+  // A touch too far would be half a character in a terminal, for a moment: a flicker.
+  return isInTerminal === true ? Math.max(0, down) : down
+}

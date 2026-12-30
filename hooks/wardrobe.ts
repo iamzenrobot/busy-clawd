@@ -1,14 +1,16 @@
 import type { Everyone, Look } from '../types'
+import { CAPS } from './caps'
 import { ACCESSORIES, CLOTHES, HATS, lineAround, lined } from './costumes'
 import { isOwn } from './format'
 import { tipping } from './held'
 import type { Point } from './held'
-import { CLAY, cutFor, drawnBy, dressed, edge, half, HEIGHT, LINE, paint, PAPER, put, r, RED, times, WIDTH, within } from './pixels'
+import { CLAY, cutFor, drawnBy, dressed, ease, edge, half, HEIGHT, LINE, OFF_BY, paint, PAPER, put, r, RED, settled, STEP, times, WIDTH, within } from './pixels'
 import type { Part, View } from './pixels'
 
 /**
  * What there is to wear, a thing for each slot, and how he wears it. His suit and his Santa hat are here; everything else is
- * in `costumes.ts`, where a new one only has to be drawn. How a mini wears the same things is in `minis.ts`.
+ * in `costumes.ts`, where a new one only has to be drawn. How a mini wears the same things is in `minis.ts`, and what there is instead of all
+ * this in a terminal in `caps.ts`.
  */
 
 const JACKET = '#3f4c6b'
@@ -42,17 +44,8 @@ const sleeve = (x: number, y: number, isRight: boolean): void => r(isRight ? x +
 
 /** Draws a hat on a head whose top left is at `x` and `y`. One may be up to ten pixels high. */
 type Hat = (x: number, y: number) => void
-/** Its fur in a terminal, where there is no edge around it: white as paper it would be gone on a white background. */
-const FUR = '#d8ded8'
 /** A little Santa hat, on the side of his head. */
 const santa: Hat = (x, y) => {
-  if (paint.isCoarse) {
-    // Its rim lies on his head rather than around it, so that no character of it has more than two colors.
-    r(x + 14, y - 8, 10, 4, RED)
-    r(x + 18, y - 12, 4, 4, RED)
-    r(x + 22, y - 12, 4, 4, FUR)
-    return r(x + 12, y - 4, 14, 4, FUR)
-  }
   edge(x + 11, y - 1, 13, 2)
   r(x + 13, y - 4, 9, 3, RED)
   r(x + 15, y - 6, 7, 2, RED)
@@ -95,8 +88,9 @@ type Extra = {
   isTied?: boolean
 }
 type Named<T> = Readonly<Record<string, T>>
+type Hung = { name: string; draw: Hat; view?: View; isSealed?: boolean; tall?: number }
 /** Everything for each slot by its name, in the order it is offered in. */
-export const WARDROBE: { hat: Named<{ name: string; draw: Hat; view?: View; isSealed?: boolean }>; clothes: Named<Garment>; accessory: Named<Extra> } = {
+export const WARDROBE: { hat: Named<Hung>; clothes: Named<Garment>; accessory: Named<Extra> } = {
   hat: { santa: { name: 'Santa hat', draw: santa }, ...Object.fromEntries(Object.entries(HATS).map(([key, { draw, ...rest }]) => [key, { ...rest, draw: (x: number, y: number) => draw(x, y, 0) }])) },
   clothes: { suit: { name: 'Suit', body: suit, arm: sleeve }, ...CLOTHES },
   accessory: ACCESSORIES,
@@ -140,7 +134,7 @@ const find = <T,>(shelf: Named<T>, name: string | undefined): T | undefined => (
 let fitted = 0
 export const refit = (): void => void (fitted += 1)
 export const timesFitted = (): number => fitted
-/** What `work` finds out about something, worked out once, and once more for a coarse drawing, where some of it is simpler. */
+/** What `work` finds out about something, worked out once, and once more for a coarse drawing, where there are other things. */
 const once = <K extends object, T>(work: (of: K) => T): ((of: K) => T) => {
   let [fine, coarse] = [new WeakMap<K, T>(), new WeakMap<K, T>()]
   let made = 0
@@ -189,9 +183,10 @@ const hoodOf = once((garment: Garment) => piecesOf((x, y) => garment.body(x, y, 
 const fitOf = (hasHat: boolean) =>
   once((look: Look) => {
     const { clothes = '', accessory = '', hat: under = '' } = look
-    const garment = find(WARDROBE.clothes, look.clothes)
-    const extra = find(WARDROBE.accessory, look.accessory)
-    const hat = hasHat ? find(WARDROBE.hat, look.hat) : undefined
+    // In a terminal there is only what goes on his head, and that is from a list of its own.
+    const garment = paint.isCoarse ? undefined : find(WARDROBE.clothes, look.clothes)
+    const extra = paint.isCoarse ? undefined : find(WARDROBE.accessory, look.accessory)
+    const hat = !hasHat ? undefined : find<Hung>(paint.isCoarse ? CAPS : WARDROBE.hat, look.hat)
     const line = lineAround(accessory, clothes, hat && under)
     const view = between([garment && (garment.view ?? COLLARED), extra?.view, hat?.view])
     const reaches = extra?.mouth ?? view?.[2]
@@ -233,7 +228,7 @@ export const dress = (look: Look = NOTHING, cap = 0): void => {
   const hasNightcap = look.hat === 'nightcap'
   const gone = hasNightcap ? 0 : Math.min(1, cap / 0.8)
   const { garment, extra, hat, line, view, mouth, isCovered, isSealed, its, held, tall, low, top } = (gone < 1 ? hatted : hatless)(look)
-  Object.assign(dressed, { isCovered, isSealed, isTied: extra?.isTied === true, hasNightcap, ...(view && { view }), ...(mouth !== undefined && { mouth }), ...(held && { held }) })
+  Object.assign(dressed, { isCovered, isSealed, isTied: extra?.isTied === true, hasNightcap, ...(view && { view }), ...(mouth !== undefined && { mouth }), ...(held && { held }), ...(paint.isCoarse && look.hat !== undefined && Object.hasOwn(CAPS, look.hat) && { isTakenOff: true, ...(cap < OFF_BY && { cap: CAPS[look.hat]?.tall }) }) })
 
   /** Where something on his shoulder stands: on his arm, or on the laptop he sits behind. */
   let floor: number | undefined
@@ -269,7 +264,14 @@ export const dress = (look: Look = NOTHING, cap = 0): void => {
     dressed.falls = (u, at, from = arm()) => tipping(piecesHeld(extra), u, from, at)
   }
   const draw: Hat = (x, y) => {
-    if (hat === undefined) return
+    if (hat === undefined || (hat.tall !== undefined && dressed.cap === undefined)) return
+    // In a terminal it is a part of him, until he takes it off for his nightcap: then it goes up and away.
+    if (dressed.cap !== undefined) {
+      const [left, high] = settled(x, y)
+      // As he lies there his head may begin half a step further down.
+      if (high < y) put(left, high, 24, y - high, CLAY)
+      return hat.draw(left, high - STEP * Math.round((ease(cap, 0, OFF_BY) * (high + half(paint.drop))) / STEP))
+    }
     const room = y + half(paint.drop)
     if (gone > 0) {
       // What is over his head goes down behind it, and what is in front of him up over it.

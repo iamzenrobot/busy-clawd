@@ -1,3 +1,4 @@
+import { cap as capFrom, CAPS, inCapitals } from './caps'
 import { ACCESSORIES, CLOTHES, HATS, inkOf, NECK, onFront, piecesIn, pictureIn, sleeve } from './costumes'
 import type { Accessory, Clothes, Hat } from './costumes'
 import { COLLAR, isOwn, WIDE } from './format'
@@ -253,12 +254,13 @@ type Racks = readonly Record<string, unknown>[]
 const RACKS: { hat: Racks; clothes: Racks; accessory: Racks } = { hat: [HATS, WARDROBE.hat], clothes: [CLOTHES, WARDROBE.clothes], accessory: [ACCESSORIES, WARDROBE.accessory] }
 /** Has just these of one's own hang there, by their ids. Whatever hung there before and is gone is as if there was nothing in that slot. */
 export const hangUp = (costumes: Readonly<Record<string, Costume>>): void => {
-  Object.values(RACKS).flat().forEach(rack => Object.keys(rack).filter(isOwn).forEach(id => delete rack[id]))
-  for (const [id, { name, colors, hat, clothes, accessory }] of Object.entries(costumes)) {
+  ;[...Object.values(RACKS).flat(), CAPS].forEach(rack => Object.keys(rack).filter(isOwn).forEach(id => delete rack[id]))
+  for (const [id, { name, colors, hat, clothes, accessory, cap }] of Object.entries(costumes)) {
     const put = (racks: Racks, thing: unknown): void => racks.forEach(rack => (rack[id] = thing))
     if (hat !== undefined) put(RACKS.hat, hatFrom(name, colors, hat))
     if (clothes !== undefined) put(RACKS.clothes, clothesFrom(name, colors, clothes))
     if (accessory !== undefined) put(RACKS.accessory, accessoryFrom(name, colors, accessory))
+    if (cap !== undefined) CAPS[id] = capFrom(name, cap.his, cap.mini, letter => inCapitals(inkOf(letter, colors) ?? CLAY))
   }
   refit()
 }

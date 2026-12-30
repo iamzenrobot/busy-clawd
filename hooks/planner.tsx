@@ -6,7 +6,6 @@ import { CREWS } from './crews'
 import { asYours, yoursFirst } from './stall'
 import { CLAY } from './pixels'
 import { clockOf, dateAt, DAY_END, DAYS, fromText, HOURS, laterFrom, laterTo, MONTHS, MOST_ENTRIES, movedDates, untilText, WEEK, WEEKDAYS, weekdayOf, whenText, HERE } from './schedule'
-import { terminal } from './terminal'
 import { plan, planEntry, scheduleNow, skip } from './timetable'
 import type { Plan } from './timetable'
 import { NOBODY } from './wardrobe'
@@ -81,26 +80,14 @@ export type Planner = {
   form?: Form
 }
 
-/** For how long a terminal may still have what was drawn before, in milliseconds. */
-const DRAWN = 150
-/**
- * Puts the keyboard on something once it is drawn, if it was in the window already: what was pressed is gone. An older Claude
- * Code can't. A terminal looks for it at once, and then goes by its place in the window, so there it has to be drawn first.
- */
+/** Puts the keyboard on something once it is drawn, if it was in the window already: what was pressed is gone. An older Claude Code can't. */
 async function goTo($: EngineInterface, key: string): Promise<void> {
   try {
-    if (terminal.isHere) await $.clock.sleep(DRAWN)
     await $.ui.focus({ requestId: 'wardrobe', key })
   } catch {
     // Then it begins at the top again.
   }
 }
-/** The same only for a terminal, where some of what comes before it comes or goes with what was pressed. */
-export async function stayAt($: EngineInterface, key: string): Promise<void> {
-  if (terminal.isHere) await goTo($, key)
-}
-/** Where picking a look begins. In the list `Cancel` only comes after all of them. */
-const firstLook = (): string => (terminal.isHere ? 'look-now' : 'plan-cancel')
 async function edit($: EngineInterface, how: (now: Draft) => Draft): Promise<void> {
   await update($, draft, now => (now === null ? now : how(now)))
 }
@@ -119,7 +106,7 @@ export async function planner($: EngineInterface, everyone: Everyone, favourites
     ...(now === undefined ? { lines: [] } : goingOn($, now, nameOf)),
     offers: table.entries.length > 0 ? [] : OFFERED.flatMap(crew => offerOf($, crew)),
     rows: table.entries.map(entry => rowOf($, entry, now, nameOf)),
-    ...(table.entries.length < MOST_ENTRIES && { add: { key: 'plan-add', label: '+ Add', press: async () => open($, { ...EVENING, id: newId(await $.clock.now()), isPicking: true }, firstLook()) } }),
+    ...(table.entries.length < MOST_ENTRIES && { add: { key: 'plan-add', label: '+ Add', press: async () => open($, { ...EVENING, id: newId(await $.clock.now()), isPicking: true }, 'plan-cancel') } }),
     ...(current?.isPicking === true && { looks: looksOf($, everyone, favourites, named) }),
     ...(current?.isPicking === false && current.look !== undefined && { form: formOf($, current, current.look, table.entries, nameOf(current.look)) }),
   }
@@ -134,7 +121,6 @@ function goingOn($: EngineInterface, { now, next, at }: Plan, nameOf: NameOf): P
     label: 'Undo',
     press: async () => {
       await plan($, { is: 'unskipped', skip: { id: one.entry.id, day: one.day } })
-      void stayAt($, 'plan-skip')
     },
   }))
   if (span === undefined) return { lines, ...(next?.then.span !== undefined && { next: `Next: ${nameOf(next.then.span.entry)} ${fromText(next.at, at)}` }) }
@@ -142,11 +128,9 @@ function goingOn($: EngineInterface, { now, next, at }: Plan, nameOf: NameOf): P
   const until = next === undefined ? ', as scheduled' : ` until ${untilText(next.at, at)}`
   const goBack = async (): Promise<void> => {
     await plan($, { is: 'undressed' })
-    void stayAt($, 'plan-skip')
   }
   const leaveOut = async (): Promise<void> => {
     await skip($, span)
-    void stayAt($, `plan-unskip-${span.entry.id}`)
   }
   const line = isByHand
     ? { key: 'plan-back', text: `Dressed by hand${until}`, label: `Back to ${name}`, press: goBack }
@@ -169,7 +153,6 @@ function offerOf($: EngineInterface, crew: string): Planner['offers'] {
   const [everyone, when] = [{ him, minis }, whenOf(usualOf(crew))]
   const press = async (): Promise<void> => {
     await planEntry($, { is: 'put', entry: { ...when, id: offeredId(crew, await $.clock.now()), isOn: true, everyone, crew } })
-    void stayAt($, 'plan-add')
   }
 
   return [{ key: `plan-offer-${crew}`, label: `${name}, ${whenText(when)}`, name, everyone, when: whenText(when), press }]
@@ -190,7 +173,6 @@ function rowOf($: EngineInterface, entry: Entry, now: Plan | undefined, nameOf: 
 
   const switchIt = async (): Promise<void> => {
     await planEntry($, { is: 'switched', id, isOn: !isOn })
-    void stayAt($, `plan-on-${id}`)
   }
 
   return {
@@ -316,7 +298,7 @@ function formOf($: EngineInterface, now: Draft, look: NonNullable<Draft['look']>
     parts: HOURS.map(([title, first, last]) => ({ ...act(`hours-${first}-${last}`, title, before => ({ ...before, from: first, to: last })), isOn: from === first && to === last })),
     hours: [hour('from', 'From'), hour('to', 'To')],
     save: { key: 'plan-save', label: 'Save', press: save },
-    another: { key: 'plan-another', label: 'Another look', press: () => open($, { ...now, isPicking: true }, firstLook()) },
+    another: { key: 'plan-another', label: 'Another look', press: () => open($, { ...now, isPicking: true }, 'plan-cancel') },
     cancel: { key: 'plan-cancel', label: 'Cancel', press: () => open($, null, 'plan-add') },
   }
 }

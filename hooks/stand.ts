@@ -5,7 +5,7 @@ import type { Stand } from '../types'
 import { holds, keeper, oneOf } from './keeper'
 import type { Access } from './keeper'
 
-/** Where along the message box he stands, which is picked in his wardrobe or typed after `/clawd`. */
+/** Where along the message box he stands in a terminal and in the app, which is picked in his wardrobe or typed after `/clawd`. */
 export const PLACES = [
   ['right', 'Right'],
   ['center', 'Center'],
