@@ -98,8 +98,9 @@ async function answer($: EngineInterface, typed: string, isFullscreen: boolean):
 
 /** What `/clawd left`, `/clawd center` and `/clawd right` answer. Where he isn't to be seen just now, it also says how to have him back. */
 async function answerStand($: EngineInterface, which: Stand, isFullscreen: boolean): Promise<string> {
-  if (await isReadOut($)) return READ_OUT
+  if (terminal.isHere && (await isReadOut($))) return READ_OUT
   await keepStand($, which)
+  if (!terminal.isHere) return STANDS[which]
   const away = isFullscreen ? ((await fullscreenNow($)) === 'off' ? sentAwayFrom('the terminal') : undefined) : (await classicNow($)) === 'on' ? undefined : NO_PLACE
 
   return away === undefined ? STANDS[which] : `${STANDS[which]} ${away}`
@@ -374,8 +375,8 @@ export const register: Register = on => {
   // The same for whoever would rather type, or whose terminal keeps right-clicks to itself.
   on('command.run', { command: 'clawd' }, async ($, e, next) => {
     if (!hasCommand) return next(e)
-    // In the app he stays at the right end: anywhere else he would be in front of its button that goes to the latest message.
-    const stand = terminal.isHere ? standTyped(e.args) : undefined
+    // In VS Code he has rows of his own, and is always at their right end.
+    const stand = terminal.isHere || !(await isInEditor($)) ? standTyped(e.args) : undefined
     if (stand !== undefined) return { text: await answerStand($, stand, e.presentation.isFullscreen), isTextDisplayOnly: true }
     const text = await answer($, e.args, e.presentation.isFullscreen)
     if (text !== undefined) return { text, isTextDisplayOnly: true }

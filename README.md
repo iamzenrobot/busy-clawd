@@ -150,7 +150,7 @@ claude plugin update busy-clawd
 
 - **Cosmetics:** 23 teams, and about 150 hats, clothes and accessories to mix yourself, in the desktop app and VS Code. They can change by the clock, or with the folder you are in. In a terminal he has four hats of his own: Santa, wizard, top hat and crown.
 - **Animations:** tick the ones you like.
-- **Settings:** his size, how often he does things, how many minis he has and more.
+- **Settings:** where he stands, his size, how often he does things, how many minis he has and more.
 
 ### Make your own
 
@@ -170,7 +170,7 @@ Each one is a small file in `~/.claude/busy-clawd`, which has a folder for each 
 
 - **Don't see him?** Type `/tui fullscreen`.
 - **In the way?** `/clawd off` sends him away, and `/clawd on` brings him back.
-- **Rather somewhere else?** `/clawd left`, `/clawd center` and `/clawd right` move him. In the desktop app he stays on the right. Minis sit on his left, or on his right after `/clawd left`. In the fullscreen layout, left and center take six rows above the message box if the window is at least 24 rows high, because beside it nothing gets further than 40 columns from the right end.
+- **Rather somewhere else?** `/clawd left`, `/clawd center` and `/clawd right` move him, in the desktop app as well. When its round button to the latest message comes up where he is, he steps aside until it is gone. Minis sit on his left, or on his right after `/clawd left`. In the fullscreen layout, left and center take six rows above the message box if the window is at least 24 rows high, because beside it nothing gets further than 40 columns from the right end.
 - **Looks odd?** Type `/clawd` and change **Look in the terminal** under **Settings**.
 - **What he wears there** is from a short list of its own: a Santa hat, a wizard's hat, a top hat or a crown, for him and for each mini. What you picked in the desktop app stays there.
 
@@ -200,7 +200,7 @@ Mods run code with your permissions, so here is the whole list:
 - that the conversation is being compacted, and whether that worked, or that another one takes its place, such as after `/clear`
 - how full your account's usage windows are and when they start over: after an error that says a limit was reached, and while he waits, when that time comes, after `/clear`, a reload or a message you stopped. Until then he follows your computer's clock, and whether it counts to 12 or 24
 - that the app lost his drawing, so that he can come back
-- what you picked in the wardrobe. He saves the names of those things, how large he is, how many minis there may be, where he stands in a terminal, whether he always moves, how often and for how long he does things, what he is made of in a terminal, whether he is there in its fullscreen layout and comes to its classic one, whether he is there in VS Code, which animations you ticked or unticked, and which way he last turned up and last waited for usage, and looks up nothing else. While he is on the screen he looks that up again every two seconds, as you may have changed it in another session
+- what you picked in the wardrobe. He saves the names of those things, how large he is, how many minis there may be, where he stands, whether he always moves, how often and for how long he does things, what he is made of in a terminal, whether he is there in its fullscreen layout and comes to its classic one, whether he is there in VS Code, which animations you ticked or unticked, and which way he last turned up and last waited for usage, and looks up nothing else. While he is on the screen he looks that up again every two seconds, as you may have changed it in another session
 - which folder and which session this is, but only once you tick **Costumes by folder and session**: the folder's path (its repository's, if it is in one) and the session's id. He saves them with what you picked for them, on this computer only
 - what you scheduled there: the names of those things, their times, and what you skipped or changed by hand since. Only then does he follow your computer's clock. Until you pick something he also looks at the date, for his Santa hat
 - the ids of commands, monitors and workflows running in the background, how long a monitor may go on at most, and whether each one finished, failed or was stopped. When something there ends or has news, Claude Code writes itself a note, and only the id and the status at the top of it are looked at
@@ -208,7 +208,7 @@ Mods run code with your permissions, so here is the whole list:
 - when Claude writes or changes one of those files, and no other: he tells Claude what is wrong with it or how it looks, and puts a picture of it in `pictures` beside them.
 - how many loops and reminders are waiting when a response ends, and which of them come again. What they say comes along with that, and is never looked at
 - in a terminal: the working word beside Claude Code's spinner, such as `Noodling`, the name your terminal gives itself (`TERM`, `TERM_PROGRAM` and `VTE_VERSION`), whether colors are turned off there (`NO_COLOR` and `FORCE_COLOR`), where there is something above the message box, but never what it says, and, when you type `/clawd`, whether screen reader mode is on
-- in a terminal: whether `on`, `off`, `left`, `center` or `right` comes after `/clawd`
+- whether `left`, `center` or `right` comes after `/clawd`, and in a terminal also whether `on` or `off` does
 - in VS Code: whether `on` or `off` comes after `/clawd`
 - when you type `/clawd` anywhere but in a terminal: whether this session is in VS Code
 - in a terminal's classic layout: how large the window is, and that `/exit`, `/quit` or `/tui` is about to run, so that he is off the screen first. If you turned him on there, also whether screen reader mode or a survey is on, and which other mods have something above the message box
@@ -278,7 +278,8 @@ claude plugin test .                  # all his tests, in a few minutes
 | `hooks/company.ts` | how many minis he may have beside him |
 | `hooks/dials.ts` | his size, how often he does things and for how long: the steps there are to each |
 | `hooks/dialled.ts` | which of them were picked |
-| `hooks/stand.ts` | where along the message box he is in a terminal: right, center or left |
+| `hooks/stand.ts` | where along the message box he is: right, center or left |
+| `hooks/sidestep.ts` | how he makes way in the app for its button to the latest message |
 | `hooks/settings.ts` | the list of everything there is to set |
 | `hooks/controls.tsx` | the Settings side of the window |
 | `hooks/places.ts` | costumes for one folder or one session, and which of them counts |

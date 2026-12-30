@@ -22,6 +22,7 @@ import { ownFor } from './own'
 import { LOWER, rowsFor } from './perch'
 import { HEIGHT, HELPER_WIDTH, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
 import { filmAhead, filmFor } from './takes'
+import { asideOf } from './sidestep'
 import { standNow, spotOf } from './stand'
 import { FROM_RIGHT, isInBand, roomInClassic, roomInTerminal, styleHere, terminal } from './terminal'
 
@@ -67,9 +68,8 @@ export async function besidePrompt($: EngineInterface, e: RenderInput<'BesidePro
       </Box>
     )
   }
-  // Only a terminal asks where. In the app the center is where its button to the latest message comes up.
-  const side = isTerminal ? await standNow($) : 'right'
-  if (isInBand(side, e.viewport)) return undefined
+  const side = await standNow($)
+  if (isTerminal && isInBand(side, e.viewport)) return undefined
   const { floatColumns, floatRows, maxColumns } = e.props
   const dials = await dialsNow($)
   const size = sizeOf(dials)
@@ -77,17 +77,23 @@ export async function besidePrompt($: EngineInterface, e: RenderInput<'BesidePro
   const fits = isTerminal ? roomInTerminal(floatColumns) : roomFor(messageBox, size)
   const rows = isTerminal ? rowsFor(floatRows) : (HEIGHT * size) / PER_ROW
   if (fits === undefined || rows === undefined) return undefined
-  const { right, room, isOnRight } = spotOf(side, { columns: floatColumns, his: columnsFor(0), mini: HELPER_WIDTH / ACROSS, room: fits, least: FROM_RIGHT })
+  const sizes = isTerminal
+    ? { columns: floatColumns, his: columnsFor(0), mini: HELPER_WIDTH / ACROSS, least: FROM_RIGHT, words: 0 }
+    : { columns: messageBox, his: (WIDTH * size) / PER_COLUMN, mini: (HELPER_WIDTH * size) / PER_COLUMN, least: FROM_RIGHT, words: WORDS }
+  const spot = spotOf(side, { ...sizes, room: fits })
+  const { right, room, isOnRight } = spot
+  // Only in the app, and only away from the right end, is there something to make way for: its button to the latest message.
+  const aside = isTerminal || side === 'right' ? undefined : asideOf(spot, sizes)
   const told = await toldNow($, isTerminal)
   const way = await arrives($, told.chosen ?? {})
   await seeWhatHeDoes($)
-  const columns = isTerminal ? columnsFor(room) : ((WIDTH + room * HELPER_WIDTH) * size) / PER_COLUMN
+  const columns = isTerminal ? columnsFor(room) : ((WIDTH + room * HELPER_WIDTH) * size) / PER_COLUMN + (aside === undefined ? 0 : aside.left + aside.right)
 
-  // He stands on the message box's top edge at every window size, near its right end unless another place was picked in a terminal.
+  // He stands on the message box's top edge at every window size, near its right end unless another place was picked.
   return (
     <Box width={0} height={0}>
-      <Box position="absolute" anchor="above" right={right} bottom={isTerminal ? -LOWER : 0} width={columns} height={rows}>
-        <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={rows} props={{ ...told, room, ...(isOnRight && { isOnRight }), ...(way !== undefined && { arrives: way }), ...(isTerminal && { rows, style: await styleHere($), ...(terminal.isPlain && { isPlain: true }) }) }} />
+      <Box position="absolute" anchor="above" right={right - (aside?.right ?? 0)} bottom={isTerminal ? -LOWER : 0} width={columns} height={rows}>
+        <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={rows} props={{ ...told, room, ...(isOnRight && { isOnRight }), ...(aside !== undefined && { aside }), ...(way !== undefined && { arrives: way }), ...(isTerminal && { rows, style: await styleHere($), ...(terminal.isPlain && { isPlain: true }) }) }} />
       </Box>
     </Box>
   )

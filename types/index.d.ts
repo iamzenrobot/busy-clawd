@@ -154,7 +154,7 @@ export type Classic = 'off' | 'on'
 /** Whether he is there where he comes by himself: in a terminal's fullscreen layout, or in VS Code. */
 export type Fullscreen = 'on' | 'off'
 export type Visit = 'gone' | 'here' | 'leaving'
-/** Where along the message box he stands in a terminal. */
+/** Where along the message box he stands in a terminal and in the app. */
 export type Stand = 'right' | 'center' | 'left'
 /** What he is to be made of in a terminal, or `auto` for whatever goes with that. */
 export type Material = 'auto' | 'blocks' | 'quarters'

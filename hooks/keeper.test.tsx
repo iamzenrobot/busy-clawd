@@ -171,14 +171,14 @@ test('every setting in the list is taken over from another session, and each of 
   const [often, long] = [['every 2 minutes', 'like the others', 'every time', 'over 30 seconds'], ['never', 'for 1 minute', '3 seconds']]
   expect(await chosen(true)).toEqual(['two', 'movement-always', 'style-blocks', ...often, ...long, 'stand-left', 'fullscreen-off', 'classic-on'])
   expect([await isChanged(), (await settingsNow($, 'terminal')).back.isIdle]).toEqual([[true], false])
-  // Only a terminal asks for four of them, and only the app for his size.
-  expect(await chosen(false)).toEqual(['100%', 'two', 'movement-always', ...often, ...long])
+  // Only a terminal asks for three of them, and only the app for his size.
+  expect(await chosen(false)).toEqual(['100%', 'two', 'movement-always', ...often, ...long, 'stand-left'])
   const keys = (await all(true)).flatMap(one => ('choices' in one ? one.choices.map(({ key }) => key) : [one.less.key, one.more.key]))
   expect(new Set(keys).size).toBe(keys.length)
   // All of what is on the page goes back at once, and only that.
   await (await settingsNow($, 'desktop')).back.press()
   await rest()
-  expect(await chosen(true)).toEqual(['up to five', 'movement-system', 'style-blocks', ...oftenFor, ...longFor, 'stand-left', 'fullscreen-off', 'classic-on'])
+  expect(await chosen(true)).toEqual(['up to five', 'movement-system', 'style-blocks', ...oftenFor, ...longFor, 'stand-right', 'fullscreen-off', 'classic-on'])
   expect([store.get('dials')?.value, store.get('company')?.value, store.get('classic')?.value]).toEqual([{}, 5, 'on'])
   await (await settingsNow($, 'terminal')).back.press()
   await rest()

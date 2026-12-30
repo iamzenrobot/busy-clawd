@@ -40,11 +40,13 @@ const engine = (on: On, kept = new Map<string, unknown>()): Map<string, unknown>
 const start = ($: Engine, surface: 'desktop' | 'terminal' = 'terminal') => $.session.start({ cwd: '/', surface, isInteractive: true })
 const type = async ($: Engine, args: string, isFullscreen = true): Promise<string | undefined> => (await $.command.run({ command: 'clawd', args, origin: { kind: 'composer' }, presentation: { isFullscreen, columns: 120 } })).text
 type Mounted = { findAll: (query: { type: 'Box' }) => Promise<readonly { props: Record<string, unknown> }[]>; find: (query: { type: 'Client' }) => Promise<{ props: Record<string, unknown> } | undefined> }
-/** How far he is from the right end, and for how many minis there is room. */
-const spot = async (ui: Mounted): Promise<unknown[]> => [
-  (await ui.findAll({ type: 'Box' })).find(({ props }) => props.position === 'absolute')?.props.right,
-  ((await ui.find({ type: 'Client' }))?.props.props as { room?: number } | undefined)?.room,
-]
+/** How far he is from the right end, and for how many minis there is room. In the app his drawing may go on to the right of him, for him to step aside in. */
+const spot = async (ui: Mounted): Promise<unknown[]> => {
+  const right = (await ui.findAll({ type: 'Box' })).find(({ props }) => props.position === 'absolute')?.props.right
+  const { room, aside } = ((await ui.find({ type: 'Client' }))?.props.props ?? {}) as { room?: number; aside?: { right: number } }
+
+  return [aside === undefined ? right : Number(right) + aside.right, room]
+}
 
 test('whatever nonsense is kept or typed, he stays at the right end', () => {
   expect(['left', 'center', 'right', undefined, null, 'LEFT', 3, {}].map(standFrom)).toEqual(['left', 'center', 'right', 'right', 'right', 'right', 'right', 'right'])
@@ -64,8 +66,7 @@ test('at every width he and his minis are within the message box, and left is ne
 for (const [surface, columns, spots] of [
   ['terminal', 40, { right: [3, 1], center: [8, 0], left: [6, 1] }],
   ['terminal', 27, { right: [3, 0], center: [3, 0], left: [3, 0] }],
-  // Whatever a terminal was told: in the app he would be in front of its button to the latest message.
-  ['desktop', 150, { right: [3, 5], center: [3, 5], left: [3, 5] }],
+  ['desktop', 150, { right: [3, 5], center: [53, 3], left: [39, 5] }],
   ['desktop', 60, { right: [3, 0], center: [3, 0], left: [3, 0] }],
 ] as const)
   test(`kept from before, he is there from the first drawing (${surface}, ${columns} columns)`, async ($, on) => {
@@ -80,11 +81,15 @@ for (const [surface, columns, spots] of [
     }
   })
 
-test('in the app he is not asked, and what is typed opens his wardrobe as anything else does', async ($, on) => {
+test('in the app he goes where he is told as well, but in VS Code there is only one place', async ($, on) => {
   const kept = engine(on)
+  let surfaces = ['desktop']
+  on('session.surfaces', () => ({ value: surfaces }) as never)
   await start($, 'desktop')
-  expect(Object.values(STANDS)).not.toContain(await type($, 'left'))
-  expect(kept.has('stand')).toBe(false)
+  expect([await type($, 'left'), kept.get('stand')]).toEqual([STANDS.left, 'left'])
+  surfaces = ['vscode']
+  expect(Object.values(STANDS)).not.toContain(await type($, 'center'))
+  expect(kept.get('stand')).toBe('left')
 })
 
 test('picked in his wardrobe or typed, he moves at once, and it is kept', async ($, on) => {

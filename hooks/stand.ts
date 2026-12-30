@@ -5,7 +5,7 @@ import type { Stand } from '../types'
 import { holds, keeper, oneOf } from './keeper'
 import type { Access } from './keeper'
 
-/** Where along the message box he stands in a terminal, which is picked in his wardrobe or typed after `/clawd`. */
+/** Where along the message box he stands in a terminal and in the app, which is picked in his wardrobe or typed after `/clawd`. */
 export const PLACES = [
   ['right', 'Right'],
   ['center', 'Center'],
@@ -37,13 +37,13 @@ export const standTyped = (typed: string): Stand | undefined => PLACES.find(([is
 /** How far his drawing is from the right end, how many minis fit beside him, and whether they are to his right. */
 export type Spot = { right: number; room: number; isOnRight?: true }
 /**
- * Where that is in so many columns. `room` is how many minis fit when he is at the right end, and `least` how far he stays away
- * from it. Minis sit to his left, so he is what is placed, not the drawing with
+ * Where that is in so many columns. `room` is how many minis fit when he is at the right end, `least` how far he stays away
+ * from it, and `words` what is kept free at the left end. Minis sit to his left, so he is what is placed, not the drawing with
  * all of them. On the left there is no room for any, so there they are to his right. In a narrow window all three may well be the same place.
  */
-export const spotOf = (side: Stand, { columns, his, mini, room, least }: { columns: number; his: number; mini: number; room: number; least: number }): Spot => {
+export const spotOf = (side: Stand, { columns, his, mini, room, least, words = 0 }: { columns: number; his: number; mini: number; room: number; least: number; words?: number }): Spot => {
   if (side === 'right') return { right: least, room }
-  const furthest = Math.max(least, Math.floor(columns - his))
+  const furthest = Math.max(least, Math.floor(columns - words - his))
   if (side === 'left') {
     const fit = Math.max(0, Math.min(room, Math.floor((furthest - least) / mini)))
 
@@ -51,5 +51,5 @@ export const spotOf = (side: Stand, { columns, his, mini, room, least }: { colum
   }
   const right = Math.max(least, Math.min(furthest, Math.round((columns - his) / 2)))
 
-  return { right, room: Math.max(0, Math.min(room, Math.floor((columns - his - right) / mini))) }
+  return { right, room: Math.max(0, Math.min(room, Math.floor((columns - words - his - right) / mini))) }
 }

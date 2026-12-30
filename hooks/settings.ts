@@ -39,6 +39,8 @@ type SettingOf<T> = Pick<Setting, 'title' | 'aside' | 'hint' | 'rest'> & {
   group: keyof typeof GROUPS
   /** For what is only asked in a terminal, only where it isn't one, or only in VS Code. */
   only?: 'terminal' | 'app' | 'vscode'
+  /** For what is asked everywhere but there. */
+  except?: 'vscode'
   options: readonly (readonly [is: T, name: string])[]
   comes: T
   /** What the two buttons do, read out loud, if its options are steps to go along. */
@@ -48,14 +50,15 @@ type SettingOf<T> = Pick<Setting, 'title' | 'aside' | 'hint' | 'rest'> & {
   look?: () => Promise<void>
 }
 /** One of them in the list, whatever there is to choose from. */
-type AnySetting = Pick<SettingOf<unknown>, 'group' | 'only' | 'look'> & { shown: () => Promise<Setting>; goBack: () => Promise<void> }
+type AnySetting = Pick<SettingOf<unknown>, 'group' | 'only' | 'except' | 'look'> & { shown: () => Promise<Setting>; goBack: () => Promise<void> }
 
 let pressing: Promise<void> = Promise.resolve()
 /** One press after the other, so that two quick ones are two steps. */
 const inTurn = (press: () => Promise<void>) => (): Promise<void> => (pressing = pressing.then(press, press))
-const settingOf = <T extends string | number>({ id, group, only, options, comes, steps, now, keep, look, ...said }: SettingOf<T>): AnySetting => ({
+const settingOf = <T extends string | number>({ id, group, only, except, options, comes, steps, now, keep, look, ...said }: SettingOf<T>): AnySetting => ({
   group,
   ...(only !== undefined && { only }),
+  ...(except !== undefined && { except }),
   ...(look !== undefined && { look }),
   goBack: async () => {
     if ((await now()) !== comes) await keep(comes)
@@ -136,13 +139,13 @@ function settings($: EngineInterface): readonly AnySetting[] {
       id: 'stand',
       group: 'place',
       title: 'Where he stands',
-      only: 'terminal',
+      except: 'vscode',
       hint: 'On the left, minis are to his right.',
       options: PLACES,
       comes: PLACES[0][0],
       now: () => standNow($),
       keep: which => keepStand($, which),
-      look: () => (terminal.isHere ? lookAtStand($) : Promise.resolve()),
+      look: () => lookAtStand($),
     }),
     settingOf({
       id: 'fullscreen',
@@ -181,7 +184,7 @@ function settings($: EngineInterface): readonly AnySetting[] {
 }
 /** Those that are asked here, as they are now, for the window. */
 export async function settingsNow($: EngineInterface, surface: RenderSurface): Promise<Settings> {
-  const asked = settings($).filter(({ only }) => only === undefined || only === surface || (only === 'app' && surface !== 'terminal'))
+  const asked = settings($).filter(({ only, except }) => except !== surface && (only === undefined || only === surface || (only === 'app' && surface !== 'terminal')))
   const all = await Promise.all(asked.map(async ({ group, shown }) => ({ group, setting: await shown() })))
   const groups = Object.entries(GROUPS).map(([id, title]) => ({ title, settings: all.filter(({ group }) => group === id).map(({ setting }) => setting) }))
 
