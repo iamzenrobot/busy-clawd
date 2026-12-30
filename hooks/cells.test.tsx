@@ -430,3 +430,34 @@ test('closed up for a terminal with gaps between its rows he has the same dots, 
   }
   expect(changed > 100).toBe(true)
 })
+
+test('for a terminal with gaps between its rows a frame is made of whole characters on either side of the screen, wherever it stands', () => {
+  const BLACK = '#0c0c0c'
+  for (const x of [0, 1, 2, 3, 57, 58, 59, 60]) {
+    for (let y = 0; y <= 8; y++) {
+      const dots = dotsOf(cells([[x, y, 36, 30, GRAY], [x + 2, y + 2, 32, 26, BLACK]], 0, 'quarters', false, false, true))
+      const rows = dots.flatMap((row, i) => (row.includes(BLACK) ? [i] : []))
+      for (const i of rows) {
+        const row = dots[i] ?? []
+        const [left, right] = [row.indexOf(BLACK), row.lastIndexOf(BLACK)]
+        expect([x, y, left % 2, right % 2, row.slice(left - 2, left), row.slice(right + 1, right + 3)]).toEqual([x, y, 0, 1, [GRAY, GRAY], [GRAY, GRAY]])
+      }
+      // And there is some of it over and under the screen.
+      const [first = 0, last = 0] = [rows[0], rows.at(-1)]
+      const middle = dots[first]?.indexOf(BLACK) ?? 0
+      expect([x, y, dots[first - 1]?.[middle], dots[last + 1]?.[middle]]).toEqual([x, y, GRAY, GRAY])
+    }
+  }
+})
+
+test('at every computer nothing of the frame is left open for a terminal with gaps between its rows', () => {
+  for (const scene of ['command', 'code', 'read', 'web', 'reply'] as const) {
+    for (let computer = 0; computer < COMPUTERS; computer++) {
+      for (const t of [0, 20, 45]) {
+        const rows = coarsely(() => closed(cells(frame(scene, t, computer), 0, 'quarters', false, false, true)), 'quarters')
+        const open = rows.flat().filter(({ text, color, backgroundColor }) => /[▌▐]/.test(text) && color === GRAY && backgroundColor === undefined)
+        expect([scene, computer, t, open]).toEqual([scene, computer, t, []])
+      }
+    }
+  }
+})
